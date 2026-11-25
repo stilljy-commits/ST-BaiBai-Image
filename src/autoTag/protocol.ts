@@ -4,6 +4,7 @@ import type { TargetSegment } from '@/autoTag/clean';
 import { parseVisualState, type VisualState } from '@/autoTag/visualArchive';
 import { FORBIDDEN_SUBTAG, serializeImageTag } from '@/st/imageTagRegex';
 import { readComicCosplay, type ComicCosplay } from '@/comic/costume';
+import { parseWardrobePatch, type WardrobePatch } from '@/comic/wardrobe';
 import {
   CHAR_TAG_FIELDS,
   type CharTagField,
@@ -19,6 +20,8 @@ export interface ImageCharacterPrompt {
   outfit?: string;
   /** Complete temporary clothing update; outfit alone describes the visible crop. */
   wardrobe?: string;
+  outfitView?: string;
+  wardrobePatch?: WardrobePatch;
   cosplay?: ComicCosplay|null;
   panel?: string;
   clothingVisible?: boolean;
@@ -33,6 +36,7 @@ export interface ImageInsertion {
   visualState?: VisualState;
   /** The depicted moment precedes the marker's end-of-segment wardrobe state. */
   earlyFrame?: true;
+  stateSourceLine?: number;
   interactions?: ComicInteraction[];
   /** 模型选择的目标正文位置 ID。 */
   position: string;
@@ -197,11 +201,14 @@ function sanitizeCharacters(value: unknown, imageIndex: number): ImageCharacterP
       );
       const nl = sanitizeContent(item.nl, `characters[${index}].nl`, imageIndex);
       const optional:Partial<ImageCharacterPrompt>={};
-      for(const field of ['negative','outfit','wardrobe','panel'] as const)if(typeof item[field]==='string'){
+      for(const field of ['negative','outfit','wardrobe','outfitView','panel'] as const)if(typeof item[field]==='string'){
         try{const value=sanitizeContent(item[field],`characters[${index}].${field}`,imageIndex);
-          if(value||field==='outfit'||field==='wardrobe')optional[field]=value;
+          if(value||field==='outfit'||field==='wardrobe'||field==='outfitView')optional[field]=value;
         }catch{/* Bad optional metadata must not discard the person or cause a retry. */}
       }
+      const wardrobePatch = parseWardrobePatch(item.wardrobePatch);
+      if (wardrobePatch && Object.entries(wardrobePatch).every(([from, to]) =>
+        !FORBIDDEN_SUBTAG.test(from) && (to === null || !FORBIDDEN_SUBTAG.test(to)))) optional.wardrobePatch = wardrobePatch;
       if(typeof item.clothingVisible==='boolean')optional.clothingVisible=item.clothingVisible;
       const cosplay=readComicCosplay(item.cosplay);if(item.cosplay===null||cosplay)optional.cosplay=item.cosplay===null?null:cosplay;
       if (name && tag) characters.push({ name, tag, nl, ...optional });
@@ -288,7 +295,7 @@ export function parseImagePlan(
     const visualState = parseVisualState(entry.visualState);
     const interactions = sanitizeInteractions(entry.interactions, index);
     images.push({ position, sourceLine, tag, nl, negative, characters, size, ...(visualState ? { visualState } : {}),
-      ...(marker && position !== marker.position ? { earlyFrame: true } : {}),
+      ...(marker && position !== marker.position ? { earlyFrame: true, stateSourceLine: positions.get(marker.position) } : {}),
       ...(interactions.length ? { interactions } : {}) });
   }
 

@@ -1084,7 +1084,7 @@ export const DEFAULT_NAI_COMIC_SPEC = `【NovelAI V5 漫画页规范】
 @character C1 原名
 boy / girl / other + 可靠fandom身份、必要可见外貌、动作、表情、语气标签
 @outfit
-该人物当前可见衣着；显式空段表示不恢复默认衣物
+旧格式单格衣着；显式空段表示该格不恢复默认衣物，新分析按共同衣着规则输出
 
 @negative
 只归上方人物的可靠互斥排除词；没有则省略
@@ -1106,7 +1106,7 @@ boy / girl / other + 可靠fandom身份、必要可见外貌、动作、表情�
 11. 权重微调:需要突出关键视觉焦点时用 1.2::词::,弱化次要元素用 0.6::词::;只作用于视觉词,不得包裹协议标记、画格编号、Text 原文;权重块必须闭合。
 
 ━━━ 四、输出示例(骨架,仅示意结构) ━━━
-{"position":"P2","tag":"<image>\\n@page\\nSFW, 1girl, comic page, 1 panel, full color, high complexity, afternoon light\\n@panel P1\\nThis single panel fills the page. Medium shot, welcoming a guest.\\n@character C1 小雪\\ngirl, long black hair, blue eyes, smiling\\n@outfit\\nwhite blouse\\n</image>","nl":"","characters":[],"negative":"","size":"portrait"}`;
+{"position":"P2","tag":"<image>\\n@page\\nSFW, 1girl, comic page, 1 panel, full color, high complexity, afternoon light\\n@panel P1\\nThis single panel fills the page. Medium shot, welcoming a guest.\\n@character C1 小雪\\ngirl, long black hair, blue eyes, smiling\\n@wardrobe\\nwhite linen blouse, stand collar, long sleeves\\n</image>","nl":"","characters":[],"negative":"","size":"portrait"}`;
 
 /**
  * 漫画页分镜风格(comicPanelStyle 的可选值)。rule 文本会作为「五、分镜风格与画面执行」
@@ -1325,10 +1325,10 @@ export const DEFAULT_NAI_COMIC_V2_SPEC = `【NovelAI V5 漫画页规范 V2(Chara
 3. 条目 tag(逗号分隔,顺序固定):
    - 第一项 girl / boy(单数,不带数字);
    - 同人角色紧随其后逐字写 fandom 身份 tag(Danbooru 格式 character name (copyright name),取库中 fields.fandom 逐字)——NAI 靠这个 tag 调出原作人设;正文明确的假发、美瞳与换装按当前状态写，省略被替代的原值。原创/一次性角色跳过此项;
-   - 该人物本格必要可见外貌、动作、表情、语气；用户字段照抄，自动同人档不必复述全部细节。当前衣着单列outfit，不在tag重复；cosplay另列cosplay对象，每张图中穿着者首次入镜时写character、正文或资料已明确的work及已明确的costume，不写入本人的fandom；panel填与Base一致的位置短句，可选negative只写本人适用的互斥项;
+   - 该人物本格必要可见外貌、动作、表情、语气；用户字段照抄，自动同人档不必复述全部细节。当前衣着按共同规则使用对应字段，不在tag重复；cosplay另列cosplay对象，每张图中穿着者首次入镜时写character、正文或资料已明确的work及已明确的costume，不写入本人的fandom；panel填与Base一致的位置短句，可选negative只写本人适用的互斥项;
    - **动作必写**:每个条目必须至少一个动作/姿态/接触/状态变化词(sitting, lying, hands gripping the sheets, flesh bulging between fingers 都算)——纯外貌堆砌的静态条目禁止;没有动作的条目会让该人物在格内僵立,或被相邻格的动作带偏,造成同图各格动作不一致。特写切入条目的动作写该部位正在发生的事(如 hands digging into butt cheeks, a thread of saliva running down);
 
-   - 取景词:沿用所属画格景别，不无故另写冲突的full body或close-up；实际遮挡、身高造成的裁切可不同。局部特写条目用部位取景锁定焦点，只写可见的关键衣饰，不为鞋靴强拉全身。
+   - 取景词:沿用所属画格景别，不无故另写冲突的full body或close-up；实际遮挡、身高造成的裁切可不同。局部特写条目用部位取景锁定焦点，沿用镜头内可见的衣饰细节，不为鞋靴强拉全身。
 5. 条目 nl:恒为空字符串 ""。
 
 ━━━ 四、分镜与页面规则 ━━━
@@ -1347,7 +1347,7 @@ export const DEFAULT_NAI_COMIC_V2_SPEC = `【NovelAI V5 漫画页规范 V2(Chara
 - 「@negative 段」= 对应人物的可选negative；V2页面排除词仍由本地负面提示词配置承载。
 
 ━━━ 输出示例(骨架) ━━━
-{"position":"P2","tag":"SFW, 1girl, comic, 1 panel, This single panel fills the page. Medium shot, welcoming a guest., white border, afternoon light, high complexity","nl":"","characters":[{"name":"小雪","panel":"This single panel fills the page.","outfit":"white dress","tag":"girl, long black hair, blue eyes, smiling, medium shot","nl":""}],"negative":"","size":"portrait"}`;
+{"position":"P2","tag":"SFW, 1girl, comic, 1 panel, This single panel fills the page. Medium shot, welcoming a guest., white border, afternoon light, high complexity","nl":"","characters":[{"name":"小雪","panel":"This single panel fills the page.","wardrobe":"white linen dress, square neckline, short puff sleeves","tag":"girl, long black hair, blue eyes, smiling, medium shot","nl":""}],"negative":"","size":"portrait"}`;
 
 /**
  * 漫画页 V2 思维链(与 DEFAULT_NAI_COMIC_V2_SPEC 配套)。

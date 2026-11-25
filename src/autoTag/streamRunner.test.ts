@@ -25,7 +25,7 @@ import { beginStreamSession, feedStreamText, finishStreamInput, markStreamHostFi
 import { saveImageResult } from '@/floor/storage';
 import { parseImageTags, parseImageTagContent } from '@/st/imageTagRegex';
 import { cancelStreamSlot, retryStreamSlot, streamSlotState } from '@/autoTag/streamState';
-import { readVisualArchive } from '@/autoTag/visualArchive';
+import { readVisualArchive, saveVisualArchive } from '@/autoTag/visualArchive';
 const flush=async()=>{for(let i=0;i<35;i++)await Promise.resolve();};
 const body='她打开门。\n[img: 门口相见]\n他交出钥匙。\n[img: 钥匙交接]';
 const ai=(mes:string)=>({name:'Char',is_user:false,is_system:false,mes,send_date:'same-message',extra:{}});
@@ -450,7 +450,47 @@ describe('source ordered costume completion before NAI',()=>{
   });
  }
 });
+it.each(['standard','simple','fast'] as const)('uses an actual saved outfit lock in %s streaming',async mode=>{
+  useComicChannel();settings.nai.comicAnalysisMode=mode;settings.autoTag.streamAnalysisBatchSize=1;
+  const previous=ai('小雪穿红色灯芯绒外套站在门口。');
+  h.ctx.chat.push(previous);
+  const basis=readVisualArchive(h.ctx.chat,1,[]).basis, pinned='red corduroy jacket';
+  expect(await saveVisualArchive(1,'A',previous,null,[],basis,[],undefined,{小雪:pinned})).toBe(true);
+  h.ctx.chat.push({name:'User',is_user:true,is_system:false,mes:'继续'});
+  const target='小雪走过车站。\n[img: 车站全身]';
+  beginStreamSession('A');feedStreamText(target);await flush();
+  const task=h.analyses[0], panel='This is the main panel.';
+  expect(task.m[0].note).toContain('本聊天锁定衣着');
+  expect(task.m[0].note).toContain(pinned);
+  task.o.validate(JSON.stringify({changes:[],images:[nativePage('M1',{
+    tag:panel+' Full body.',characters:[{name:'小雪',panel,tag:'girl, full body, green jacket',wardrobe:'green jacket'}],
+  })]}));task.resolve();await flush();
+  expect(h.images[0].input.characters[0].tag).toContain(pinned);
+  expect(h.images[0].input.characters[0].tag).not.toContain('green jacket');
+});
+
 describe('fast visual archive integrated with native comic plans',()=>{
+ it('does not let a later legacy shorthand seed the wardrobe ahead of an earlier full record',async()=>{
+  useComicChannel();
+  settings.autoTag.streamAnalysisBatchSize=1;
+  settings.autoTag.streamAnalysisConcurrency=2;
+  const text='小雪在门口穿好白色高领长袖上衣和黑色平底鞋。\n[img: 门口全身]\n她走到窗边，没有换装。\n[img: 窗边全身]';
+  beginStreamSession('A');feedStreamText(text);await flush();await attachStory(text);
+  const panel='This is the main panel.', wardrobe='white matte turtleneck, long sleeves, black flats';
+  const deliver=(i:number,clothes:object)=>{
+    h.analyses[i].o.validate(JSON.stringify({changes:[],images:[nativePage('M1',{
+      tag:panel+' Full body.',characters:[{name:'小雪',panel,tag:'girl, full body',...clothes}],
+    })]}));
+    h.analyses[i].resolve();
+  };
+  deliver(1,{outfit:'white tight top'});await flush();
+  expect(h.images).toHaveLength(0);
+  deliver(0,{wardrobe});await flush();
+  expect(h.images).toHaveLength(2);
+  for(const image of h.images)expect(image.input.characters[0].tag).toContain(wardrobe);
+  expect(readVisualArchive(h.ctx.chat,2,[]).changes.小雪?.outfit).toBe(wardrobe);
+ });
+
  it.each([true,false])('uses the newly created TT floor when generation starts before the user message, host processor=%s',async hasProcessor=>{
   useComicChannel();settings.autoTag.streamAnalysisBatchSize=1;
   h.ctx.chat.push(ai('上一轮她还穿着蓝外套。'));

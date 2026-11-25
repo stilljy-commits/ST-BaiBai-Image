@@ -210,9 +210,13 @@ const REF_RESERVED = new Set([
   'characters',
   'negative',
   'non_character',
+  'outfit_view',
+  'wardrobe_patch',
   'position',
   'center',
   'outfit',
+  'wardrobe',
+  'cosplay',
 ]);
 
 function joinEntryTag(entry: CharTagEntry): string {

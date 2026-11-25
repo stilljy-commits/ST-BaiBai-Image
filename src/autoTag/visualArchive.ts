@@ -2,12 +2,14 @@ import { shallowRef } from 'vue';
 import { cleanTargetText, maskStreamStorySource } from './clean';
 import { getContext, isAiStoryMessage, type STMessage } from '@/st/context';
 import { applyMessageText } from '@/st/messageEdit';
+import type { ComicOutfits } from '@/comic/wardrobe';
 
 export const VISUAL_EXTRA = 'bbiVisualArchive';
 export const VISUAL_LOOK_FIELDS = ['hair', 'eyes', 'skin', 'body', 'extra', 'makeup'] as const;
 export type VisualLookField = typeof VISUAL_LOOK_FIELDS[number];
 export type VisualFields = Partial<Record<VisualLookField | 'outfit', string | null>>;
 export type VisualChanges = Record<string, VisualFields>;
+export type OutfitLocks = Record<string, string>;
 export const VISUAL_FIELDS = ['outfit', ...VISUAL_LOOK_FIELDS] as const;
 export interface VisualState { facts: string; changes: VisualChanges; complete?: false }
 
@@ -36,12 +38,16 @@ export function parseVisualState(value: unknown): VisualState | undefined {
   if (Object.keys(changes).length) return { facts: '', changes, complete: false };
 }
 
-export function archivedOutfits(changes?: VisualChanges): Record<string, string> {
+export function archivedOutfits(changes?: VisualChanges): ComicOutfits {
   return Object.fromEntries(Object.entries(changes ?? {}).flatMap(([name, fields]) =>
-    typeof fields.outfit === 'string' ? [[name, fields.outfit]] : []));
+    fields.outfit !== undefined ? [[name, fields.outfit]] : []));
 }
 export interface VisualPoint extends VisualState { end: number; hash: string }
-interface VisualBranch { basis: string; points: VisualPoint[]; manual?: { hash: string; end: number; changes: VisualChanges } }
+interface VisualBranch {
+  basis: string;
+  points: VisualPoint[];
+  manual?: { hash: string; end: number; changes: VisualChanges; outfitLocks?: Record<string, string | null> };
+}
 interface VisualReceipt { v: 1; branches: Record<string, VisualBranch> }
 
 const EMPTY_BASIS = 'start';
@@ -115,9 +121,12 @@ export function visualPointsForImages(
 }
 
 /** Replay checked paragraphs and preserve every unchecked gap since tracking began. */
-export function readVisualArchive(chat: STMessage[], before: number, tags: string[], through?: number) {
+export function readVisualArchive(chat: STMessage[], before: number, tags: string[], through?: number,
+  options: { includeLocks?: boolean; includePending?: boolean } = {},
+) {
   let basis = EMPTY_BASIS;
   let changes: VisualChanges = {};
+  const outfitLocks: OutfitLocks = Object.create(null);
   let facts = '';
   let pending: string[] = [];
   let legacy = '';
@@ -143,8 +152,9 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
       if (!point || !Number.isInteger(point.end) || point.end > limit) break;
       if (point.end <= end || point.hash !== signature(text.slice(0, point.end)) ||
           !point.changes || typeof point.changes !== 'object') break;
-      changes = mergeVisualChanges(changes, point.changes);
-      for (const name of Object.keys(point.changes)) sources[name] = floor;
+      const accepted = withoutLockedOutfitChanges(point.changes, outfitLocks);
+      changes = mergeVisualChanges(changes, accepted);
+      for (const name of Object.keys(accepted)) sources[name] = floor;
       if (point.complete !== false) {
         facts = point.facts || facts;
         coveredEnd = point.end;
@@ -154,16 +164,39 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
     }
     if (manual && manual.end <= limit && manual.hash === signature(text.slice(0, manual.end))) {
       changes = mergeVisualChanges(changes, manual.changes);
+      for (const [name, value] of Object.entries(options.includeLocks === false ? {} : manual.outfitLocks ?? {})) {
+        if (value === null) delete outfitLocks[name];
+        else if (typeof value === 'string') outfitLocks[name] = value;
+        sources[name] = floor;
+      }
+      for (const [name, outfit] of Object.entries(outfitLocks)) changes[name] = { ...changes[name], outfit };
       for (const name of Object.keys(manual.changes)) sources[name] = floor;
     }
-    if (tracked) {
-      if (coveredEnd) pending = [];
-      const tail = text.slice(coveredEnd, limit).trim();
-      if (tail) pending.push(tail);
-    } else legacy = text.slice(0, limit);
+    if (options.includePending !== false) {
+      if (tracked) {
+        if (coveredEnd) pending = [];
+        const tail = text.slice(coveredEnd, limit).trim();
+        if (tail) pending.push(tail);
+      } else legacy = text.slice(0, limit);
+    }
     if (floor < before) basis = signature(`${basis}|${activeSwipe(message) ?? 0}|${hash}`);
   }
-  return { basis, changes, facts, pending: tracked ? pending.join('\n\n') : legacy, sources, points: currentPoints };
+  return { basis, changes, outfitLocks, facts, pending: tracked ? pending.join('\n\n') : legacy, sources, points: currentPoints };
+}
+
+export function withoutLockedOutfitChanges(changes: VisualChanges, locks: OutfitLocks): VisualChanges {
+  if (!Object.keys(locks).length) return changes;
+  return Object.fromEntries(Object.entries(changes).flatMap(([name, fields]) => {
+    if (!Object.hasOwn(locks, name) || fields.outfit === undefined) return [[name, fields]];
+    const { outfit: _, ...rest } = fields;
+    return Object.keys(rest).length ? [[name, rest]] : [];
+  }));
+}
+
+export function outfitLockNote(locks: OutfitLocks, includeOutfits: boolean): string {
+  return Object.keys(locks).length
+    ? `【本聊天锁定衣着】${JSON.stringify(includeOutfits ? locks : Object.keys(locks))}。对应人物在公共画面和人物栏均沿用锁定衣着，不报告换装，仍按画格取可见部位。`
+    : '';
 }
 
 export function visualArchiveNote(archive: { pending: string; facts: string; changes: VisualChanges }): string {
@@ -175,7 +208,7 @@ export function visualArchiveNote(archive: { pending: string; facts: string; cha
 /** Verify the final prose still owns the analyzed prefix before persisting. */
 export async function saveVisualArchive(
   floor: number, chatId: string, message: STMessage, swipe: number | null, tags: string[], basis: string,
-  points: VisualPoint[], manual?: VisualChanges,
+  points: VisualPoint[], manual?: VisualChanges, outfitLockChanges?: Record<string, string | null>,
 ): Promise<boolean> {
   const context = getContext();
   const live = context?.chat[floor];
@@ -194,7 +227,13 @@ export async function saveVisualArchive(
       ? { ...prior, changes: mergeVisualChanges(prior.changes, point.changes) }
       : point);
   }
-  const currentManual = manual ? { end: text.length, hash: signature(text), changes: mergeVisualChanges(existing?.manual?.changes, manual) } : existing?.manual;
+  const savedManual = existing?.manual &&
+    existing.manual.end <= text.length && existing.manual.hash === signature(text.slice(0, existing.manual.end))
+    ? existing.manual : undefined;
+  const currentManual = manual || outfitLockChanges ? {
+    end: text.length, hash: signature(text), changes: mergeVisualChanges(savedManual?.changes, manual),
+    outfitLocks: { ...savedManual?.outfitLocks, ...outfitLockChanges },
+  } : savedManual;
   const next: VisualReceipt = { v: 1, branches: { ...(receipt(live.extra)?.branches ?? {}),
     [key]: { basis, points: [...retained.values()].sort((a, b) => a.end - b.end), ...(currentManual ? { manual: currentManual } : {}) } } };
   // A streaming reanalysis can race with a later floor. Only the captured floor and swipe own this update.

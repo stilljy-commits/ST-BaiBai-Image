@@ -57,6 +57,30 @@ describe('current look across AI floors', () => {
     expect(readVisualArchive(chat, 2, []).changes.小满).toEqual({ hair: 'ponytail', outfit: 'gray jacket', makeup: null });
   });
 
+  it('keeps pinned clothes through automatic changes, then accepts a new outfit after unlock', () => {
+    const chat = ['她穿着黄外套。', '她换上蓝衣，把头发扎起来。', '用户解锁。', '她换上灰衣。'].map(story);
+    const pinned = 'yellow coat';
+    for (const [floor, changes] of [
+      { 小满: { outfit: pinned } }, { 小满: { outfit: 'blue coat', hair: 'ponytail' }, 同伴: { outfit: 'blue coat' } },
+      {}, { 小满: { outfit: 'gray coat' } },
+    ].entries()) saved(chat, floor, chat[floor].mes, changes);
+    for (const [floor, lock] of [[0, pinned], [2, null]] as const) {
+      const branch = (chat[floor].extra as any)[VISUAL_EXTRA].branches[0];
+      branch.manual = { ...branch.points[0], changes: { 小满: { outfit: pinned } }, outfitLocks: { 小满: lock } };
+    }
+    expect(readVisualArchive(chat, 2, [])).toMatchObject({
+      changes: { 小满: { outfit: pinned, hair: 'ponytail' }, 同伴: { outfit: 'blue coat' } }, outfitLocks: { 小满: pinned },
+    });
+    expect(readVisualArchive(chat, 2, [], undefined, { includeLocks: false }).changes.小满.outfit).toBe('blue coat');
+    expect(readVisualArchive(chat, 3, []).changes.小满.outfit).toBe(pinned);
+    expect(readVisualArchive(chat, 4, []).changes.小满.outfit).toBe('gray coat');
+    expect(readVisualArchive(chat, 4, []).outfitLocks).toEqual({});
+    chat[0].swipes = [chat[0].mes, '另一段正文。'];
+    chat[0].swipe_id = 1;
+    chat[0].mes = chat[0].swipes[1];
+    expect(readVisualArchive(chat, 1, []).outfitLocks).toEqual({});
+  });
+
   it('rejects later summaries that depended on an edited or switched version', () => {
     const chat = [story('她换成黄外套。'), story('她走进站台。')];
     chat[0].swipes = [chat[0].mes, '她换成绿外套。'];

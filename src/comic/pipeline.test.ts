@@ -7,10 +7,108 @@ import {prepareStreamBatch} from '@/autoTag/streamBatch';
 import {finalizeComicPlan} from './plan';
 import {parseImageTagContent,serializeImageTag} from '@/st/imageTagRegex';
 import type {CharTagEntry} from '@/state/charTags';
+import {ComicWardrobeLedger} from './characters';
 const names=['甲','乙'];
 const entries:CharTagEntry[]=names.map((name,i)=>({name,fields:{sex:'girl',fandom:'',hair:i?'brown hair':'silver hair',eyes:'green eyes',skin:'',body:'',extra:'',outfit:i?'blue coat':'red coat'},raw:'',nl:'',history:[],source:'manual',desc:''}));
 const batch=prepareStreamBatch([{id:'a',input:{text:'成年旅人甲和乙在车站交接地图。',prefix:'',raw:'',intent:'递地图',sourceLine:10}}],[],true);
 const fields={position:'M1',nl:'',negative:'',size:'portrait'};
+const fullWardrobe = 'white matte turtleneck, split black shoulder straps, black straps attach to the sides of the underbust corset, high-waisted black ultra-thin tight stretch yoga pants, high heels';
+
+it.each([true,false])('keeps selective wardrobe and a shoe change through the NAI request (V2=%s)', comicV2=>{
+  const nai:NaiSettings={...settings.nai,model:'nai-diffusion-5-full',comicMode:true,comicV2};
+  const a='This is the upper panel.', b='This is the middle panel.', c='This is the lower panel.';
+  const characters=[
+    {name:'甲',panel:a,tag:'girl, collar close-up',outfitView:'white matte turtleneck, split black shoulder straps'},
+    {name:'甲',panel:b,tag:'girl, full body',outfit:'white tight top'},
+    {name:'甲',panel:c,tag:'girl, full body',wardrobePatch:{'high heels':'black flats'}},
+  ];
+  const source = ['<image>','@page','SFW, 1girl, comic, 3 panels',...characters.flatMap((ch,i)=>[
+    '@panel P'+(i+1), ch.panel+' '+(i?'Full body.':'Close-up.'),'@character C1 甲',ch.tag,
+    ...('outfitView' in ch?['@outfit_view',ch.outfitView!]:[]),
+    ...('outfit' in ch?['@outfit',ch.outfit!]:[]),
+    ...('wardrobePatch' in ch?['@wardrobe_patch',JSON.stringify(ch.wardrobePatch)]:[]),
+  ]),'</image>'].join('\n');
+  const plan=parseImagePlan(JSON.stringify({changes:[],images:[{...fields,characters:comicV2?characters:[],
+    tag:comicV2?`SFW, 1girl, comic, 3 panels, ${a} Close-up. ${b} Full body. ${c} Full body.`:source}]}),batch.target.segments,1,1,batch.markerTargets);
+  plan.images[0].tag=applyPositionedCharRefs(plan.images[0].tag,entries,[],10,'tag',new Set()).text;
+  finalizeComicPlan(plan,entries,new ComicWardrobeLedger(),undefined,{甲:fullWardrobe},true);
+  expect(plan.images[0].visualState?.changes.甲?.outfit).toBe(fullWardrobe.replace('high heels','black flats'));
+  const saved=serializeImageTag(plan.images[0]);
+  expect(saved).not.toMatch(/outfitView|wardrobePatch|@outfit_view|@wardrobe_patch/);
+  const image=parseImageTagContent(saved);
+  const params=buildNaiParameters(nai,{prompt:image.tag,characters:image.characters,seed:42});
+  const [crop,before,after]=(params.v4_prompt as any).caption.char_captions.map((entry:any)=>entry.char_caption);
+  expect(crop).toContain('white matte turtleneck, split black shoulder straps');
+  expect(crop).not.toMatch(/corset|yoga pants|high heels/);
+  expect(before).toContain(fullWardrobe);
+  expect(before).not.toContain('white tight top');
+  expect(after).toContain(fullWardrobe.replace('high heels','black flats'));
+  expect(after).not.toContain('high heels');
+});
+
+it('keeps a segment-end wardrobe out of an earlier frame and renders a later explicit reset',()=>{
+  const ledger=new ComicWardrobeLedger();
+  const page=(sourceLine:number)=>({position:'P1',sourceLine,tag:'SFW, 1girl, comic',nl:'',negative:'',size:'portrait' as const,
+    characters:[{name:'甲',tag:'girl, full body',nl:''}]});
+  const endState={facts:'她到了门边。',changes:{甲:{outfit:'black flats, blue trousers'}}};
+  const early={...page(3),earlyFrame:true as const,stateSourceLine:5,visualState:endState};
+  const inBetween=page(4);
+  const later=page(6);
+  finalizeComicPlan({images:[early,inBetween,later],changes:[]},entries,ledger,undefined,{甲:fullWardrobe},true);
+  expect(early.characters[0].tag).toContain('high heels');
+  expect(inBetween.characters[0].tag).toContain('high heels');
+  expect(ledger.before(5).甲).toBeUndefined();
+  expect(later.characters[0].tag).toContain('black flats, blue trousers');
+  const reset={...page(7),visualState:{facts:'换回固定穿搭',changes:{甲:{outfit:null}}}};
+  finalizeComicPlan({images:[reset],changes:[]},entries,ledger,undefined,{甲:fullWardrobe},true);
+  expect(reset.characters[0].tag).toContain('red coat');
+  expect(reset.characters[0].tag).not.toMatch(/black flats|high heels/);
+  expect(ledger.before(8).甲).toBeNull();
+});
+it.each([true,false])('ships only the other actor’s distinctive clothes and hair to each NAI Full negative (V2=%s)',comicV2=>{
+  const settingsForNai:NaiSettings={...settings.nai,model:'nai-diffusion-5-full',comicMode:true,comicV2};
+  const panel='This is the main panel.';
+  const coats=['red leather jacket','white lace dress'];
+  const hairs=['short silver hair','long black hair'];
+  const characters=names.map((name,index)=>({name,panel,tag:'girl, full body, '+hairs[index],wardrobe:coats[index]+', black ankle boots'}));
+  const base='SFW, 2girls, comic';
+  const legacy=['<image>','@page',base,'@panel P1',panel+' Full body.',...characters.flatMap((c,i)=>[
+    '@character C'+(i+1)+' '+c.name,c.tag,'@wardrobe',c.wardrobe,
+  ]),'</image>'].join('\n');
+  const plan=parseImagePlan(JSON.stringify({changes:[],images:[{...fields,tag:comicV2?base+'. '+panel+' Full body.':legacy,
+    characters:comicV2?characters:[],
+  }]}),batch.target.segments,1,1,batch.markerTargets);
+  finalizeComicPlan(plan,[]);
+  const image=parseImageTagContent(serializeImageTag(plan.images[0]));
+  const params=buildNaiParameters(settingsForNai,{prompt:image.tag,characters:image.characters,seed:42});
+  const positive=(params.v4_prompt as any).caption.char_captions;
+  const negative=(params.v4_negative_prompt as any).caption.char_captions;
+  expect(positive.map((card:any)=>card.char_caption.includes('black ankle boots'))).toEqual([true,true]);
+  expect(negative.map((card:any)=>card.char_caption)).toEqual(['white lace dress, long black hair','red leather jacket, short silver hair']);
+});
+
+it('holds the pinned outfit over legacy, structured and summary changes, with normal framing',()=>{
+  const pinned='red velvet jacket, gray trousers, black shoes', panel='This is the upper panel.', cut='This is the lower panel.';
+  const plan=parseImagePlan(JSON.stringify({changes:[],images:[{...fields,tag:panel+' Full body. '+cut+' Upper body.',
+    characters:[
+      {name:'甲',panel,tag:'girl, full body, lavender skirt, green shoes, holding a blue coat',wardrobe:'white lace dress',outfit:'lavender skirt',cosplay:{character:'Other Hero',work:'Another Game'},negative:'red velvet jacket, yellow scarf'},
+      {name:'甲',panel:cut,tag:'girl, upper body, blue sweater',wardrobePatch:{'red velvet jacket':'blue sweater'},outfitView:'blue sweater'},
+      {name:'乙',panel,tag:'girl, full body',wardrobe:'green wool coat'},
+    ],
+    visualState:{complete:true,facts:'两人进屋。',changes:{甲:{outfit:'blue sweater',hair:'side braid'},乙:{outfit:'green wool coat'}}},
+  }]}),batch.target.segments,1,1,batch.markerTargets);
+  finalizeComicPlan(plan,entries,undefined,undefined,{},true,true,{甲:pinned});
+  const [full,crop,other]=plan.images[0].characters;
+  expect(full.tag).toContain(pinned);
+  expect(full.tag).toContain('holding a blue coat');
+  expect(full.tag).not.toMatch(/lavender skirt|green shoes|Other Hero|white lace dress/);
+  expect(full.negative).not.toContain('red velvet jacket');
+  expect(crop.tag).toContain('red velvet jacket');
+  expect(crop.tag).not.toMatch(/blue sweater|gray trousers|black shoes/);
+  expect(other.tag).toContain('green wool coat');
+  expect(plan.images[0].visualState?.changes).toEqual({甲:{hair:'side braid'},乙:{outfit:'green wool coat'}});
+});
+
 const v1='<image>\n@page\nSFW, 2girls, comic, 2 panels\n@panel P1\nThis is the upper right panel. Medium shot.\n@character C1 甲\ngirl, holding a map\n@outfit\nred coat\n@negative\nblue coat\n@panel P2\nThis is the lower main panel. Medium shot.\n@character C2 乙\ngirl, receiving a map\n@outfit\nblue coat\n@negative\nred coat\n</image>';
 describe('same per-person rendering pipeline in every comic analysis mode',()=>{
  it('anchors horseback embrace to both riders in the same panel only',()=>{

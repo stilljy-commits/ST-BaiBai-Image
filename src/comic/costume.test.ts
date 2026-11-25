@@ -44,6 +44,15 @@ describe('temporary costume provenance and complete wardrobe ownership',()=>{
   expect(crop[0].tag).not.toContain('sweater');expect(outfits.甲).toBe('blue sweater, white trousers');
   finalizeComicCharacters([person({tag:'girl, upper body',wardrobe:''})],{outfits});expect(outfits.甲).toBe('');
  });
+ it('uses full known clothing when a model also supplies abbreviated legacy tags',()=>{
+  const full='white linen blouse, stand collar, long sleeves, black trousers';
+  const output=finalizeComicCharacters([person({outfit:'white top',wardrobe:full})])[0];
+  expect(output.tag).toContain(full);
+  expect(output.tag).not.toContain('white top');
+  const crop=finalizeComicCharacters([person({tag:'girl, upper body',outfit:'white top',wardrobe:full})])[0];
+  expect(crop.tag).toContain('white linen blouse, stand collar, long sleeves');
+  expect(crop.tag).not.toContain('black trousers');
+ });
  it('keeps earlier visible clothes but records a later explicit change inside the same page',()=>{
   const outfits:Record<string,string>={};
   const chars=finalizeComicCharacters([person({outfit:'red coat'}),person({outfit:'blue sweater',wardrobe:'blue sweater, white trousers'})],{outfits});

@@ -1321,7 +1321,7 @@ async function removeVibe(vibe: NaiVibe) {
           <input v-model.number="settings.autoTag.contextMessages" class="bbi-input bbi-num" type="number" min="0" step="1"
             @change="settings.autoTag.contextMessages = Math.max(0, Math.floor(Number(settings.autoTag.contextMessages) || 0))" />
         </label>
-        <p class="bbi-field-hint">三个漫画分析模式与普通插图都适用。当前回复计入楼数：1 只分析本楼，2 再带上一条 AI 回复及其间用户消息。0 关闭额外历史参考。本楼正文与当前造型仍会保留；楼数越大通常越耗 token。</p>
+        <p class="bbi-field-hint">当前回复计入楼数：1 只带本楼，2 再带上一条 AI 回复及其间用户消息。0 关闭最近回复参考。极速模式仍会携带当前造型。</p>
         <div v-if="showComicSettings" class="bbi-num-row">
           <span class="bbi-field-label">{{ comicAnalysisMode === 'simple' ? '简单模式推理方式' : '标准与极速的推理方式' }}</span>
           <BbiSelect v-model="comicReasoning" :options="comicReasoningOptions" aria-label="当前漫画模式推理方式" />

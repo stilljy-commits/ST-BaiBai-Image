@@ -1,9 +1,13 @@
 import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import { readComicCosplay } from './costume';
+import { parseWardrobePatch } from './wardrobe';
 
 interface SectionCharacter extends ImageCharacterPrompt { id:string; }
 interface Panel { id:string; description:string; nonCharacter:string; characters:SectionCharacter[]; }
 export interface ComicSections { base:string; nonCharacter:string; negative:string; panels:Panel[]; }
+export function comicPanelKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!?。！？]+$/, '');
+}
 export function panelLocation(description:string):string {
   const first=description.trim().match(/^[^.\n]+(?:\.|$)/)?.[0]??'';
   return /\bpanel\b/i.test(first)&&/\b(?:upper|lower|left|right|top|bottom|middle|row|single|vertical|second|third|main|inset|cut[- ]in)\b/i.test(first)?first:'';
@@ -18,7 +22,7 @@ export function parseComicSections(source:string):ComicSections|null {
   let write:((value:string)=>void)|undefined,lines:string[]=[];
   const flush=()=>{write?.(lines.join('\n').trim());lines=[];};
   for(const line of text.split('\n')){
-    const marker=line.match(/^\s*@(page|panel|character|negative|non_character|outfit|wardrobe|cosplay|position|center)\b(?:[ \t]+(.*?))?[ \t]*$/i);
+    const marker=line.match(/^\s*@(page|panel|character|negative|non_character|outfit|wardrobe|outfit_view|wardrobe_patch|cosplay|position|center)\b(?:[ \t]+(.*?))?[ \t]*$/i);
     if(!marker){if(/^\s*@\w+/.test(line))return null;if(write)lines.push(line);else if(line.trim())return null;continue;}
     flush();write=undefined;
     const kind=marker[1].toLowerCase(),value=marker[2]?.trim()??'';
@@ -43,6 +47,12 @@ export function parseComicSections(source:string):ComicSections|null {
       if(!character)return null;const owned=character;write=v=>{owned.outfit=v;};
     }else if(kind==='wardrobe'){
       if(!character)return null;const owned=character;write=v=>{owned.wardrobe=v;};
+    }else if(kind==='outfit_view'){
+      if(!character)return null;const owned=character;write=v=>{owned.outfitView=value||v;};
+    }else if(kind==='wardrobe_patch'){
+      if(!character)return null;const owned=character;write=v=>{
+        try{owned.wardrobePatch=parseWardrobePatch(JSON.parse(value||v));}catch{/* Optional metadata. */}
+      };
     }else if(kind==='cosplay'){
       if(!character)return null;const owned=character;write=v=>{const source=value||v;try{const raw=JSON.parse(source);owned.cosplay=raw===null?null:readComicCosplay(raw);}catch{owned.cosplay=readComicCosplay(source);}};
     }else if(kind==='non_character'){
@@ -77,6 +87,8 @@ export function writeComicSections(page:ComicSections,characters?:ImageCharacter
       out.push('@character '+original.id+(original.name!==original.id?' '+original.name:''),character.tag);
       if(character.outfit!==undefined)out.push('@outfit',character.outfit);
       if(character.wardrobe!==undefined)out.push('@wardrobe',character.wardrobe);
+      if(character.outfitView!==undefined)out.push('@outfit_view',character.outfitView);
+      if(character.wardrobePatch!==undefined)out.push('@wardrobe_patch',JSON.stringify(character.wardrobePatch));
       if(character.cosplay!==undefined)out.push('@cosplay',JSON.stringify(character.cosplay));
       if(character.negative)out.push('@negative',character.negative);
     }

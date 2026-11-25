@@ -88,6 +88,8 @@ const visualDraft = ref<{
   fixedRaw: string;
   restored: Set<VisualField>;
   noOutfit: boolean;
+  originalLock?: string;
+  outfitLocked: boolean;
 } | null>(null);
 const visualSaving = ref(false);
 
@@ -104,12 +106,14 @@ function editVisual(name: string) {
   const entry = findCharTag(name);
   const fixed = { ...entry?.fields };
   const fields = Object.fromEntries(visualFields.map(field => [field, resolveVisualValue(field, initial, fixed)])) as Record<VisualField, string>;
-  visualDraft.value = { name, chatId, initial, fixed, fixedRaw: entry?.raw?.trim() ?? '', fields, restored: new Set(), noOutfit: initial.outfit === '' };
+  const originalLock = currentVisual.value.archive.outfitLocks[name];
+  visualDraft.value = { name, chatId, initial, fixed, fixedRaw: entry?.raw?.trim() ?? '', fields,
+    restored: new Set(), noOutfit: initial.outfit === '', originalLock, outfitLocked: originalLock !== undefined };
 }
 
 function restoreVisualField(field: VisualField) {
   const edit = visualDraft.value;
-  if (!edit) return;
+  if (!edit || field === 'outfit' && edit.outfitLocked) return;
   edit.fields[field] = resolveVisualValue(field, undefined, edit.fixed);
   edit.restored.add(field);
   if (field === 'outfit') edit.noOutfit = false;
@@ -117,7 +121,7 @@ function restoreVisualField(field: VisualField) {
 
 function setVisualOutfitAbsent(absent: boolean) {
   const edit = visualDraft.value;
-  if (!edit) return;
+  if (!edit || edit.outfitLocked) return;
   if (!absent) { restoreVisualField('outfit'); return; }
   edit.noOutfit = true;
   edit.fields.outfit = '';
@@ -144,12 +148,17 @@ async function confirmVisual() {
       if (edit.initial[key] != null) changed[key] = null;
     } else if (value !== edit.initial[key]) changed[key] = value;
   }
-  if (!Object.keys(changed).length) { visualDraft.value = null; return; }
+  const lockValue = edit.outfitLocked ? edit.noOutfit ? '' : edit.fields.outfit.trim() : undefined;
+  const lockChanged = lockValue !== edit.originalLock;
+  if (lockChanged && lockValue === undefined && changed.outfit === undefined) changed.outfit = edit.originalLock;
+  if (!Object.keys(changed).length && !lockChanged) { visualDraft.value = null; return; }
   visualSaving.value = true;
   try {
     const basis = readVisualArchive(context.chat, floor, tags).basis;
     const swipe = Array.isArray(message.swipes) ? message.swipe_id ?? 0 : null;
-    if (await saveVisualArchive(floor, edit.chatId, message, swipe, tags, basis, [], { [edit.name]: changed })) visualDraft.value = null;
+    const fields = Object.keys(changed).length ? { [edit.name]: changed } : undefined;
+    const locks = lockChanged ? { [edit.name]: lockValue ?? null } : undefined;
+    if (await saveVisualArchive(floor, edit.chatId, message, swipe, tags, basis, [], fields, locks)) visualDraft.value = null;
     else toastr.warning('正文已变化，请重新打开当前造型再保存。', '柏宝绘');
   } catch {
     toastr.warning('当前造型保存失败。', '柏宝绘');
@@ -437,6 +446,7 @@ function sourceLabel(entry: CharTagEntry): string {
                 <span v-if="visualLabel(name, field)" class="bbi-chip">{{ visualLabels[field] }} {{ visualLabel(name, field) }}</span>
               </template>
             </span>
+            <span v-if="currentVisual.archive.outfitLocks[name] !== undefined" class="bbi-field-hint">衣着已锁定</span>
             <span v-if="currentVisual.archive.sources[name] !== undefined" class="bbi-field-hint">最近更新于第 {{ currentVisual.archive.sources[name] }} 楼</span>
           </button>
         </li>
@@ -445,18 +455,21 @@ function sourceLabel(entry: CharTagEntry): string {
       <ModalMask :open="!!visualDraft" @close="visualDraft = null">
         <div v-if="visualDraft" class="bbi-modal bbi-char-modal" role="dialog" aria-modal="true" aria-label="编辑当前造型">
           <h3>{{ visualDraft.name }}的当前造型</h3>
-          <p class="bbi-field-hint">极速模式会参考这里的造型。没有临时记录的字段沿用固定档案。点「恢复固定」可撤销这一项临时改动。</p>
+          <p class="bbi-field-hint">极速模式会参考这里的造型。点「锁定衣着」并保存，后续自动漫画配图会沿用这套衣着，直到解锁。</p>
           <p v-if="visualDraft.fixedRaw" class="bbi-field-hint">固定档案整串提示词 · {{ visualDraft.fixedRaw }}</p>
           <div v-for="field in visualFields" :key="field" class="bbi-num-row bbi-visual-field">
             <label :for="'bbi-visual-' + field">{{ visualLabels[field] }}</label>
             <input :id="'bbi-visual-' + field" type="text" class="bbi-input"
-              :value="visualDraft.fields[field]" :disabled="field === 'outfit' && visualDraft.noOutfit"
+              :value="visualDraft.fields[field]" :disabled="field === 'outfit' && (visualDraft.noOutfit || visualDraft.outfitLocked)"
               placeholder="暂无记录"
               @input="visualDraft.fields[field] = ($event.target as HTMLInputElement).value; visualDraft.restored.delete(field)" />
-            <button type="button" class="bbi-btn bbi-btn-sm" @click="restoreVisualField(field)">恢复固定</button>
+            <button type="button" class="bbi-btn bbi-btn-sm" :disabled="field === 'outfit' && visualDraft.outfitLocked" @click="restoreVisualField(field)">恢复固定</button>
           </div>
-          <label class="bbi-switch-row"><span>明确无衣着</span><input type="checkbox" :checked="visualDraft.noOutfit"
+          <label class="bbi-switch-row"><span>明确无衣着</span><input type="checkbox" :checked="visualDraft.noOutfit" :disabled="visualDraft.outfitLocked"
             @change="setVisualOutfitAbsent(($event.target as HTMLInputElement).checked)" /></label>
+          <button type="button" class="bbi-btn bbi-btn-sm" :aria-pressed="visualDraft.outfitLocked"
+            :disabled="!visualDraft.outfitLocked && !visualDraft.noOutfit && !visualDraft.fields.outfit.trim()"
+            @click="visualDraft.outfitLocked = !visualDraft.outfitLocked">{{ visualDraft.outfitLocked ? '解锁衣着' : '锁定衣着' }}</button>
           <button type="button" class="bbi-btn bbi-btn-primary" :disabled="visualSaving" @click="confirmVisual">保存</button>
         </div>
       </ModalMask>

@@ -1,5 +1,5 @@
 import { startMarkedFloorGeneration } from '@/floor/generateSlot';
-import { archivedOutfits, readVisualArchive, saveVisualArchive, visualArchiveNote, visualPointsForImages, visualStory } from '@/autoTag/visualArchive';
+import { archivedOutfits, outfitLockNote, readVisualArchive, saveVisualArchive, visualArchiveNote, visualPointsForImages, visualStory } from '@/autoTag/visualArchive';
 import { finalizeComicPlan } from '@/comic/plan';
 import { comicReasoningKey, comicReasoningOverride } from '@/api/comicReasoning';
 import { planChangeOps } from '@/autoTag/changeOps';
@@ -286,9 +286,14 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     const anchors = resolveCharAnchors(entriesBefore, lockedNames,renderProfile.mode!=='illustration');
     const tags = settings.excludes.customStripTags;
     const fast = renderProfile.mode !== 'illustration' && environment.nai.comicAnalysisMode === 'fast';
-    const archive = fast ? readVisualArchive(context.chat, floor, tags,
-      slotMatch ? visualStory(rawSource.slice(0, slotMatch.index), tags).length : undefined) : undefined;
-    const note = [slot ? buildSlotTaskNote(rawSource, slot.seq) : '', archive ? visualArchiveNote({ ...archive, pending: '' }) : ''].filter(Boolean).join('\n\n');
+    const visual = fast || !slot && renderProfile.mode !== 'illustration'
+      ? readVisualArchive(context.chat, floor, tags, slotMatch ? visualStory(rawSource.slice(0, slotMatch.index), tags).length : undefined,
+        { includeLocks: !slot, includePending: false })
+      : undefined;
+    const archive = fast ? visual : undefined;
+    const outfitLocks = slot ? undefined : visual?.outfitLocks;
+    const note = [slot ? buildSlotTaskNote(rawSource, slot.seq) : '', archive ? visualArchiveNote(archive) : '',
+      outfitLockNote(outfitLocks ?? {}, !archive)].filter(Boolean).join('\n\n');
     const messages = await buildAutoTagMessages(
       context,
       floor,
@@ -464,7 +469,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       for (const n of tagRes.unknown) unknownNames.add(n);
     }
     if (renderProfile.mode !== 'illustration') {
-      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), fast && !slot);
+      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), fast && !slot, true, outfitLocks);
     }
     if (unknownNames.size) {
       // 模型认为这是角色、却没给它建档 —— 该角色在图里将完全没有外貌。
