@@ -310,9 +310,9 @@ function preparePlan(s: Session, plan: ImagePlan, anchors: ReturnType<typeof res
     for(const image of plan.images){
       const draft=jsonCopy(image);
       const sections=parseComicSections(draft.tag),characters=sections?comicSectionCharacters(sections):draft.characters;
-      refreshPlans.set(image,{needsClothingHistory:needsComicClothingHistory(characters)||fastComicAnalysis(s)&&characters.some(character=>character.wardrobe===undefined),refresh:()=>{const fresh={images:[jsonCopy(draft)],changes};finalizeComicPlan(fresh,entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks);return fresh.images[0];}});
+      refreshPlans.set(image,{needsClothingHistory:needsComicClothingHistory(characters)||fastComicAnalysis(s)&&characters.some(character=>character.wardrobe===undefined),refresh:()=>{const fresh={images:[jsonCopy(draft)],changes};finalizeComicPlan(fresh,entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks,s.profile.mode==='comic-v2');return fresh.images[0];}});
     }
-    finalizeComicPlan(plan,anchors.entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks);
+    finalizeComicPlan(plan,anchors.entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks,s.profile.mode==='comic-v2');
   }
   return plan;
 }

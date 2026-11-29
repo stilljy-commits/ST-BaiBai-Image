@@ -60,7 +60,7 @@ function applyInteractions(characters: ImageCharacterPrompt[], interactions: Ima
 
 /** Applies the same local completion to standard/simple/fast results. Only
  * accepted wardrobe states are shared, keyed by original source order. */
-export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[],ledger?:ComicWardrobeLedger,locked:ReadonlySet<string>=new Set(),archivedOutfits:ComicOutfits={},recordVisual=false,allowObservedSeed=true,outfitLocks:OutfitLocks={}):void {
+export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[],ledger?:ComicWardrobeLedger,locked:ReadonlySet<string>=new Set(),archivedOutfits:ComicOutfits={},recordVisual=false,allowObservedSeed=true,outfitLocks:OutfitLocks={},automaticV2Exclusions=false):void {
   let outfits={...archivedOutfits};
   let costumes:ComicCostumes={};
   const history=ledger??new ComicWardrobeLedger();
@@ -120,7 +120,7 @@ export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[]
         image.visualState = { ...state, changes: mergeVisualChanges(clothes, state.changes) };
       }
     }
-    const characters=finalizeComicCharacters(draft,{entries:current,outfits,costumes,protectKnownOutfit,allowObservedSeed,outfitLocks});
+    const characters=finalizeComicCharacters(draft,{entries:current,outfits,costumes,protectKnownOutfit,allowObservedSeed,outfitLocks,automaticV2Exclusions:automaticV2Exclusions&&!sections});
     if(sections){image.tag=writeComicSections(sections,characters);image.characters=[];}
     else image.characters=characters;
     history.accept(image.sourceLine,updates,costumeUpdates);

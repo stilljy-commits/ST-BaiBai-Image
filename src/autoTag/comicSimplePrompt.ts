@@ -29,8 +29,8 @@ export function buildSimpleComicPrompt(options: SimpleComicOptions): string {
     ? '只处理本批给定的配图标记，每个M标记恰好一页；不同标记互不合并，不遗漏、不重复。图片position照抄所属M编号，插件负责插入位置。正文P编号只用于角色变化时序；同一标记段发生造型变化且画面早于段末状态时，额外用statePosition指定该段内的P编号，其余省略。'
     : `从目标正文选择${min}～${max}个值得绘制的可见事件，每个事件一页，按剧情先后返回。${min === 0 ? '没有可画事件可以返回空数组。' : `必须满足下限${min}页。`}达到下限后不为接近上限凑数。图片position填目标正文已有的P编号，放在该画面事实成立的段落之后。`;
   const format = v2
-    ? `【V2输出】图片tag是一行英文Base，依次写分级、去重人数、comic、N panels、各格位置和大致大小及景别/核心事件、留白、简明环境光、high complexity。人物外貌、服装和表情不进Base。每格保留简短取景和事件作为人物归属锚点。
-characters中每格每人一条，按格顺序、格内从左到右排列。同人跨格分别写，name照抄原名；tag写girl/boy、本人的可靠fandom、可见必要外貌、核心动作/表情和与本格一致的景别。panel填与Base相同的位置短句；衣着按共同规则填写，cosplay来源按共同规则单列cosplay字段，tag不重复衣着。可选negative仅列可靠互斥项。自己的特征只归本人；空镜不虚构人物。tag不用旧标记包装。`
+    ? `【V2输出】图片tag是一行英文Base，依次写分级、去重人数、comic、N panels、各格位置和大致大小及景别/核心事件、留白、简明环境光、high complexity。站位、共同动作归Base；外貌、表情、衣着及颜色只归本人，Base的动作描述也省略衣着。
+characters中每格每人一条，按格顺序、格内从左到右排列。同人跨格分别写，name照抄原名；tag写girl/boy、本人的可靠fandom、可见必要外貌、核心动作/表情和与本格一致的景别。panel填与Base相同的位置短句；衣着按共同规则填写，cosplay来源按共同规则单列cosplay字段，tag不重复衣着。negative仅在明确时写对方易串的衣着或发型，省略瞳色；空镜不虚构人物。tag不用旧标记包装。`
     : `【V1输出】tag用<image>...</image>包装；@page、@panel P1、@character C1 原名独占一行。@page写分级、去重人数、comic page、N panels、布局留白、full color和简明环境光；@panel写位置、大小、取景和核心事件。每格每人独立@character，写girl/boy、本人的可靠fandom、必要可见外貌、动作表情；衣着按共同规则填写。每张图中cosplay穿着者首次入镜时，用其后的@cosplay段写包含角色、已知作品和明确版本的JSON对象；同图后续格可沿用，结束写null。专属排除项可写@negative段。人物C编号同页稳定，图片characters返回[]。`;
   const nativeRule = (rule: string) => v2
     ? rule.replaceAll('@page', 'Base').replaceAll('@panel', 'Base中的画格句').replaceAll('@character', 'characters人物条目').replaceAll('<image>', '最终提示词')

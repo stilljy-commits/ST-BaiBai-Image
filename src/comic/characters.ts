@@ -3,6 +3,7 @@ import type { CharTagEntry, CharTagField } from '@/state/charTags';
 import { comicCosplayPrefix, comicCosplaySource, inheritComicCostume, inheritComicCosplay, withComicCostume, withComicCosplay, type ComicCostumes } from './costume';
 import type { OutfitLocks } from '@/autoTag/visualArchive';
 import { conflictingAppearance, conflictingClothing, conflictsWithOwnClothing, isBareColor, standaloneGarment } from './clothingExclusions';
+import { applyComicCharacterExclusions, type ComicExclusionSubject } from './characterExclusions';
 import { comicPanelKey } from './sections';
 import { patchWardrobe, selectWardrobe, type ComicOutfits } from './wardrobe';
 
@@ -90,6 +91,7 @@ export interface ComicCharacterContext {
   protectKnownOutfit?: boolean;
   allowObservedSeed?: boolean;
   outfitLocks?: OutfitLocks;
+  automaticV2Exclusions?: boolean;
 }
 const frameOf=(character:ImageCharacterPrompt)=>character.framing?`${character.framing}, ${head(character.tag)}`:head(character.tag);
 const detailClothes=(character:ImageCharacterPrompt)=>/\b(?:close[- ]?up|headshot|portrait|(?:face|head|hands?|neck|chest|torso) (?:only|view))\b/i.test(character.framing??head(character.tag))||
@@ -153,6 +155,7 @@ export function finalizeComicCharacters(characters:readonly ImageCharacterPrompt
   const protect=!!context.protectKnownOutfit;
   const locks=context.outfitLocks??{};
   const knownWardrobes:(string|undefined)[]=[];
+  const exclusionSubjects: ComicExclusionSubject[] = [];
   const timeline=wardrobeTimeline(characters,outfits,costumes,protect,context.allowObservedSeed),provenance=costumeTimeline(characters,outfits,costumes,protect);
   Object.assign(outfits,timeline.updates);Object.assign(costumes,provenance.updates);
   const result=characters.map((character,index)=>{
@@ -183,10 +186,12 @@ export function finalizeComicCharacters(characters:readonly ImageCharacterPrompt
       if(effective!==undefined||costume)tag=append(tag,visibleComicOutfit(withComicCostume(effective??'',costume),frame));
     }
     const costumeVisible=outfit!==''&&(selected===undefined?showClothes:clothingVisible!==false&&!!selected);
+    if (context.automaticV2Exclusions) exclusionSubjects.push({ panel, visibleClothing: costumeVisible, wardrobe: knownWardrobes[index] });
     tag=costumeTag(tag,costumeVisible?costume:null);
     if(panel?.trim()&&!head(tag).includes(panel.trim()))tag=panel.trim()+' '+tag;
     return {...plain,tag,...(negative?.trim()?{negative:negative.trim()}: {})};
   });
+  if (context.automaticV2Exclusions) return applyComicCharacterExclusions(result, exclusionSubjects);
   return result.map((character,index)=>{
     const panel=comicPanelKey(characters[index].panel??'');
     const ownWardrobe=knownWardrobes[index];

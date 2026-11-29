@@ -469,7 +469,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       for (const n of tagRes.unknown) unknownNames.add(n);
     }
     if (renderProfile.mode !== 'illustration') {
-      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), fast && !slot, true, outfitLocks);
+      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), fast && !slot, true, outfitLocks, !slot && renderProfile.mode === 'comic-v2');
     }
     if (unknownNames.size) {
       // 模型认为这是角色、却没给它建档 —— 该角色在图里将完全没有外貌。
