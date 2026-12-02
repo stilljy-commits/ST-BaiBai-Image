@@ -1,5 +1,8 @@
 import { startMarkedFloorGeneration } from '@/floor/generateSlot';
-import { archivedOutfits, outfitLockNote, readVisualArchive, saveVisualArchive, visualArchiveNote, visualPointsForImages, visualStory } from '@/autoTag/visualArchive';
+import { slotKey } from '@/floor/genState';
+import { awaitTagPlan, runTagPlan } from '@/floor/tagPlanState';
+import { archivedOutfits, archivedWear, isAppearanceFieldLocked, readVisualArchive, saveVisualArchive, visualArchiveNote, visualLockNote, visualPointsForImages, visualStory, withoutLockedVisualChanges } from '@/autoTag/visualArchive';
+import { cancelStreamSlot } from '@/autoTag/streamState';
 import { finalizeComicPlan } from '@/comic/plan';
 import { comicReasoningKey, comicReasoningOverride } from '@/api/comicReasoning';
 import { planChangeOps } from '@/autoTag/changeOps';
@@ -122,8 +125,10 @@ interface RunOptions {
    * slotPlan.buildSlotTaskNote。分析基底同样剔除全部旧 tag,但强制输出恰好 1 张,
    * 且忽略本次 AI 的 changes(首次全量分析已为整楼建过档)。
    */
-  slot?: { seq: number };
+  slot?: { seq: number; card?: SlotCardOwner };
 }
+
+interface SlotCardOwner { chatId: string; swipeId: number; rawTag: string }
 
 /** 放弃写入的用户可读原因。文本变化已不在其中——那是正常情况,会 rebase 后照常写入。 */
 const ABANDON_REASON: Partial<Record<ApplyMessageResult, string>> = {
@@ -197,6 +202,11 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
   // (同提示词编辑弹窗的纪律)。正文这会儿已经没这条 tag = 期间被删/换 swipe,直接放弃。
   const slotMatch = slot ? [...rawSource.matchAll(new RegExp(IMAGE_TAG_FIND_REGEX))][slot.seq] : undefined;
   const slotRawTag = slotMatch?.[0];
+  if (slot?.card && (context.getCurrentChatId() !== slot.card.chatId ||
+    (message.swipe_id ?? 0) !== slot.card.swipeId || slotRawTag !== slot.card.rawTag)) {
+    abort(floor,'slot-owner-changed',opts.manual,'这张图已变化，请在当前卡片上重试。');
+    return;
+  }
   if (slot && slotRawTag === undefined) {
     abort(
       floor,
@@ -286,14 +296,19 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     const anchors = resolveCharAnchors(entriesBefore, lockedNames,renderProfile.mode!=='illustration');
     const tags = settings.excludes.customStripTags;
     const fast = renderProfile.mode !== 'illustration' && environment.nai.comicAnalysisMode === 'fast';
-    const visual = fast || !slot && renderProfile.mode !== 'illustration'
+    const useLocks = !slot || !!slot.card;
+    const visual = fast || useLocks && renderProfile.mode !== 'illustration'
       ? readVisualArchive(context.chat, floor, tags, slotMatch ? visualStory(rawSource.slice(0, slotMatch.index), tags).length : undefined,
-        { includeLocks: !slot, includePending: false })
+        { includeLocks: useLocks, includePending: false })
       : undefined;
     const archive = fast ? visual : undefined;
-    const outfitLocks = slot ? undefined : visual?.outfitLocks;
-    const note = [slot ? buildSlotTaskNote(rawSource, slot.seq) : '', archive ? visualArchiveNote(archive) : '',
-      outfitLockNote(outfitLocks ?? {}, !archive)].filter(Boolean).join('\n\n');
+    const activeLocks = slot?.card && renderProfile.mode !== 'illustration'
+      ? readVisualArchive(context.chat,context.chat.length,tags,undefined,{includePending:false}) : visual;
+    const outfitLocks = useLocks ? activeLocks?.outfitLocks ?? {} : {};
+    const appearanceLocks = useLocks ? activeLocks?.appearanceLocks ?? {} : {};
+    const note = [slot ? buildSlotTaskNote(rawSource, slot.seq) : '',
+      archive ? visualArchiveNote({...archive,changes:withoutLockedVisualChanges(archive.changes,outfitLocks,appearanceLocks)}) : '',
+      visualLockNote(outfitLocks,appearanceLocks)].filter(Boolean).join('\n\n');
     const messages = await buildAutoTagMessages(
       context,
       floor,
@@ -404,9 +419,8 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     const planOps = slot ? [] : planChangeOps(plan);
     // 锁定角色(全局库)不接受 AI changes:丢弃,不写入楼层、不参与 @替换。
     // 重放侧 applyCharTagOps 也会按锁定名再拦一次(旧消息里可能已存这类 ops)。
-    const effectiveOps = lockedNames.size
-      ? planOps.filter(item => !lockedNames.has(item.op.name))
-      : planOps;
+    const effectiveOps = planOps.filter(({op}) => !lockedNames.has(op.name) &&
+      (op.kind !== 'set' || !isAppearanceFieldLocked(appearanceLocks,op.name,op.field)));
     const floorOps = effectiveOps.map(item => item.op);
     const previousDelta = readCharTagFloorDelta(message);
 
@@ -469,7 +483,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       for (const n of tagRes.unknown) unknownNames.add(n);
     }
     if (renderProfile.mode !== 'illustration') {
-      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), fast && !slot, true, outfitLocks, !slot && renderProfile.mode === 'comic-v2');
+      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), fast && !slot, true, outfitLocks, !slot && renderProfile.mode === 'comic-v2', archive && archivedWear(archive.changes),appearanceLocks);
     }
     if (unknownNames.size) {
       // 模型认为这是角色、却没给它建档 —— 该角色在图里将完全没有外貌。
@@ -486,7 +500,10 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     }
     // 没有图片、没有角色变化、也没有旧楼层变化要清理时,保持原来的无写入早退。
     if (!plan.images.length && !floorOps.length && !previousDelta) {
-      if (archive && !slot) await saveVisualArchive(floor, chatId, message, swipeId, tags, archive.basis, []);
+      if (archive && !slot) {
+        const points=visualPointsForImages(source,tags,[],true,plan.visualState);
+        await saveVisualArchive(floor,chatId,message,swipeId,tags,archive.basis,points);
+      }
       if (opts.manual) toastr.info('模型认为本楼没有值得插图的画面', '柏宝绘');
       else console.debug(`[柏宝绘] 第 ${floor} 楼无需插图`);
       return;
@@ -544,7 +561,10 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
             key: BBI_CHAR_EXTRA_KEY,
             value: makeCharTagFloorDelta(floorOps, swipeId ?? 0),
           },
-      { afterSave: () => { if (marked) startMarkedFloorGeneration(chatId, floor, markSwipeId); } },
+      { afterSave: () => {
+        if (slot?.card) cancelStreamSlot(plan.images[0]?.slotId);
+        if (marked) startMarkedFloorGeneration(chatId, floor, markSwipeId);
+      } },
     );
     if (result === 'saved') {
       if (slot) {
@@ -552,7 +572,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
         return;
       }
       if (archive) {
-        const points = visualPointsForImages(source, tags, plan.images);
+        const points = visualPointsForImages(source, tags, plan.images, true, plan.visualState);
         await saveVisualArchive(floor, chatId, message, swipeId, tags, archive.basis, points).catch(error => {
           console.warn('[柏宝绘] 当前造型记录保存失败', error);
         });
@@ -638,8 +658,13 @@ export async function requestFloorTags(floor: number, opts: { replace?: boolean 
  * 分析基底剔除全部旧 tag(AI 不该把 tag 当正文),强制输出 1 张;本楼其它 tag 与图片
  * 一字不动,旧图留在该槽位历史里。本次 AI 输出的 changes 一律忽略(首次全量分析时已建档)。
  */
-export async function requestSlotTag(floor: number, seq: number): Promise<void> {
-  await runForFloor(floor, { manual: true, slot: { seq } });
+export async function requestSlotTag(floor: number, seq: number, card?: SlotCardOwner): Promise<void> {
+  await runForFloor(floor, { manual: true, slot: { seq, card } });
+}
+
+export function requestCardSlotTag(floor: number, seq: number, owner: SlotCardOwner): Promise<void> {
+  const key=slotKey(owner.chatId,floor,owner.swipeId,seq,parseImageTagContent(owner.rawTag).slotId);
+  return awaitTagPlan(key)??runTagPlan(key,()=>requestSlotTag(floor,seq,owner));
 }
 
 /** 中止某楼在途的 tag 请求(全量分析与单槽重写共用同一把「每楼一把」的锁)。 */

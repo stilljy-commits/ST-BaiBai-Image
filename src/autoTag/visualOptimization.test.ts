@@ -7,6 +7,7 @@ import { buildAutoTagMessages, captureAutoTagEnvironment } from './prompt';
 import { prepareTargetText } from './clean';
 import { settings } from '@/state/settings';
 import type { STContext } from '@/st/context';
+import { COMIC_VISUAL_RULES, FAST_COMIC_VISUAL_RULES } from '@/comic/rules';
 
 vi.mock('@/st/context', async importOriginal => ({
   ...await importOriginal<typeof import('@/st/context')>(),
@@ -82,8 +83,9 @@ describe('visual context in the analysis request', () => {
     const zero = await fast(0);
     expect(zero.map(message => message.content).join('\n')).not.toContain('已归档的旧正文');
     const standardRules = standard.filter(m => m.role === 'system' && !m.content.includes('站台有一把绿色长椅') && !m.content.includes('角色卡全文'));
-    expect(long.filter(m => m.role === 'system')).toEqual(standardRules);
+    expect(long.filter(m => m.role === 'system').map(m=>({...m,content:m.content.replace(FAST_COMIC_VISUAL_RULES,COMIC_VISUAL_RULES)}))).toEqual(standardRules);
     expect(long.at(-1)?.content).toContain('visualState');
+    expect(long.at(-1)?.content).toContain('未出图');
     const fastText = long.map(message => message.content).join('\n');
     expect(fastText).toContain('这一小段前文尚未记录');
     expect(fastText).toContain('已归档的旧正文');

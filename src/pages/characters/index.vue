@@ -5,7 +5,8 @@ import Icon from '@/components/Icon.vue';
 import ModalMask from '@/components/ModalMask.vue';
 import { generateCharTags } from '@/autoTag/charAnchors';
 import { readBookMemory } from '@/autoTag/bookMemory';
-import { readVisualArchive, resolveVisualValue, saveVisualArchive, VISUAL_FIELDS, visualArchiveRevision, type VisualFields } from '@/autoTag/visualArchive';
+import { readVisualArchive, resolveVisualValue, saveVisualArchive, VISUAL_FIELDS, VISUAL_LOOK_FIELDS, visualArchiveRevision, type VisualFields, type VisualLookField } from '@/autoTag/visualArchive';
+import { activeWardrobeWear, matchWardrobeWear, parseWardrobeWear, renderWardrobeWear, wardrobeParts, type WardrobeWear } from '@/comic/wardrobe';
 import { settings } from '@/state/settings';
 import {
   CHAR_TAG_FIELDS,
@@ -69,7 +70,7 @@ const activeView = ref<'fixed' | 'current'>('fixed');
 const visualFields = VISUAL_FIELDS;
 type VisualField = (typeof visualFields)[number];
 const visualLabels: Record<(typeof visualFields)[number], string> = {
-  outfit: '衣着', hair: '头发', eyes: '眼睛', skin: '肤色', body: '体型', extra: '其他外观', makeup: '妆容',
+  outfit: '穿搭配置', hair: '头发', eyes: '眼睛', skin: '肤色', body: '体型', extra: '其他外观', makeup: '妆容',
 };
 const currentVisual = computed(() => {
   void visualArchiveRevision.value;
@@ -88,15 +89,32 @@ const visualDraft = ref<{
   fixedRaw: string;
   restored: Set<VisualField>;
   noOutfit: boolean;
-  originalLock?: string;
-  outfitLocked: boolean;
+  originalLocks: Partial<Record<VisualField,string>>;
+  locks: Set<VisualField>;
+  wear: WardrobeWear;
 } | null>(null);
 const visualSaving = ref(false);
+const outfitLocked = computed(() => visualDraft.value?.locks.has('outfit') ?? false);
+const draftGarments = computed(() => {
+  const edit = visualDraft.value;
+  if (!edit || edit.noOutfit) return [];
+  const pieces=wardrobeParts(edit.fields.outfit).map(phrase=>({phrase,key:phrase.toLowerCase().replace(/\s+/g,' ')}));
+  return pieces.filter(item=>pieces.filter(other=>other.key===item.key).length===1);
+});
 
 function visualLabel(name: string, field: (typeof visualFields)[number]): string {
   const current = currentVisual.value.archive.changes[name];
   if (field === 'outfit' && current?.outfit === '') return '明确无衣着';
+  if (field !== 'outfit') {
+    const pinned = currentVisual.value.archive.appearanceLocks[name]?.[field];
+    if (pinned !== undefined) return pinned;
+  }
   return resolveVisualValue(field, current, findCharTag(name)?.fields);
+}
+
+function visualWearLabel(name: string): string {
+  const wear = activeWardrobeWear(matchWardrobeWear(visualLabel(name, 'outfit'),currentVisual.value.archive.changes[name]?.wear));
+  return Object.entries(wear).map(([item,state])=>[item,state.off?'已脱下':'',state.fit,state.condition].filter(Boolean).join(' · ')).join(' / ');
 }
 
 function editVisual(name: string) {
@@ -106,22 +124,32 @@ function editVisual(name: string) {
   const entry = findCharTag(name);
   const fixed = { ...entry?.fields };
   const fields = Object.fromEntries(visualFields.map(field => [field, resolveVisualValue(field, initial, fixed)])) as Record<VisualField, string>;
-  const originalLock = currentVisual.value.archive.outfitLocks[name];
+  const originalLocks: Partial<Record<VisualField,string>> = {...currentVisual.value.archive.appearanceLocks[name]};
+  const pinnedOutfit = currentVisual.value.archive.outfitLocks[name];
+  if (pinnedOutfit !== undefined) originalLocks.outfit = pinnedOutfit;
+  for (const field of VISUAL_LOOK_FIELDS) if (originalLocks[field] !== undefined) fields[field] = originalLocks[field]!;
   visualDraft.value = { name, chatId, initial, fixed, fixedRaw: entry?.raw?.trim() ?? '', fields,
-    restored: new Set(), noOutfit: initial.outfit === '', originalLock, outfitLocked: originalLock !== undefined };
+    restored: new Set(), noOutfit: initial.outfit === '', originalLocks, locks: new Set(visualFields.filter(field=>originalLocks[field]!==undefined)),
+    wear: parseWardrobeWear(initial.wear) ?? {} };
 }
 
 function restoreVisualField(field: VisualField) {
   const edit = visualDraft.value;
-  if (!edit || field === 'outfit' && edit.outfitLocked) return;
+  if (!edit || edit.locks.has(field)) return;
   edit.fields[field] = resolveVisualValue(field, undefined, edit.fixed);
   edit.restored.add(field);
-  if (field === 'outfit') edit.noOutfit = false;
+  if (field === 'outfit') { edit.noOutfit = false; edit.wear = {}; }
+}
+
+function editWear(item: string, field: 'off' | 'fit' | 'condition', value: boolean | string) {
+  const edit=visualDraft.value;
+  if(!edit||edit.locks.has('outfit'))return;
+  edit.wear={...edit.wear,[item]:{...edit.wear[item],[field]:typeof value==='string'?value||null:value}};
 }
 
 function setVisualOutfitAbsent(absent: boolean) {
   const edit = visualDraft.value;
-  if (!edit || edit.outfitLocked) return;
+  if (!edit || edit.locks.has('outfit')) return;
   if (!absent) { restoreVisualField('outfit'); return; }
   edit.noOutfit = true;
   edit.fields.outfit = '';
@@ -143,22 +171,42 @@ async function confirmVisual() {
     }
     const value = edit.fields[key].trim();
     const fallback = resolveVisualValue(key, undefined, edit.fixed);
-    if (!edit.restored.has(key) && value === resolveVisualValue(key, edit.initial, edit.fixed)) continue;
+    const initialValue = key === 'outfit' ? resolveVisualValue(key, edit.initial, edit.fixed) :
+      edit.originalLocks[key] ?? resolveVisualValue(key, edit.initial, edit.fixed);
+    if (!edit.restored.has(key) && value === initialValue) continue;
     if (edit.restored.has(key) || !value || value === fallback) {
       if (edit.initial[key] != null) changed[key] = null;
     } else if (value !== edit.initial[key]) changed[key] = value;
   }
-  const lockValue = edit.outfitLocked ? edit.noOutfit ? '' : edit.fields.outfit.trim() : undefined;
-  const lockChanged = lockValue !== edit.originalLock;
-  if (lockChanged && lockValue === undefined && changed.outfit === undefined) changed.outfit = edit.originalLock;
-  if (!Object.keys(changed).length && !lockChanged) { visualDraft.value = null; return; }
+  const currentOutfit=edit.noOutfit?'':edit.fields.outfit.trim();
+  const initialWear=matchWardrobeWear(currentOutfit,edit.initial.wear);
+  const nextWear=matchWardrobeWear(currentOutfit,parseWardrobeWear(edit.wear));
+  const wearChanges=Object.fromEntries([...new Set([...Object.keys(initialWear),...Object.keys(nextWear)])].flatMap(item=>{
+    const before=initialWear[item],after=nextWear[item];
+    const delta={
+      ...(Boolean(before?.off)!==Boolean(after?.off)?{off:Boolean(after?.off)}:{}),
+      ...((before?.fit??null)!==(after?.fit??null)?{fit:after?.fit??null}:{}),
+      ...((before?.condition??null)!==(after?.condition??null)?{condition:after?.condition??null}:{}),
+    };
+    return Object.keys(delta).length?[[item,delta]]:[];
+  }));
+  if(Object.keys(wearChanges).length)changed.wear=wearChanges;
+  const lockValue=edit.locks.has('outfit') ? edit.originalLocks.outfit??renderWardrobeWear(currentOutfit,nextWear) : undefined;
+  const lockChanged = lockValue !== edit.originalLocks.outfit;
+  const lookLocks: Partial<Record<VisualLookField,string|null>> = {};
+  for (const field of VISUAL_LOOK_FIELDS) {
+    const value = edit.locks.has(field) ? edit.fields[field].trim() : undefined;
+    if (value !== edit.originalLocks[field]) lookLocks[field]=value||null;
+  }
+  if (!Object.keys(changed).length && !lockChanged && !Object.keys(lookLocks).length) { visualDraft.value = null; return; }
   visualSaving.value = true;
   try {
     const basis = readVisualArchive(context.chat, floor, tags).basis;
     const swipe = Array.isArray(message.swipes) ? message.swipe_id ?? 0 : null;
     const fields = Object.keys(changed).length ? { [edit.name]: changed } : undefined;
     const locks = lockChanged ? { [edit.name]: lockValue ?? null } : undefined;
-    if (await saveVisualArchive(floor, edit.chatId, message, swipe, tags, basis, [], fields, locks)) visualDraft.value = null;
+    const appearanceLocks = Object.keys(lookLocks).length ? { [edit.name]: lookLocks } : undefined;
+    if (await saveVisualArchive(floor, edit.chatId, message, swipe, tags, basis, [], fields, locks, appearanceLocks)) visualDraft.value = null;
     else toastr.warning('正文已变化，请重新打开当前造型再保存。', '柏宝绘');
   } catch {
     toastr.warning('当前造型保存失败。', '柏宝绘');
@@ -446,7 +494,9 @@ function sourceLabel(entry: CharTagEntry): string {
                 <span v-if="visualLabel(name, field)" class="bbi-chip">{{ visualLabels[field] }} {{ visualLabel(name, field) }}</span>
               </template>
             </span>
-            <span v-if="currentVisual.archive.outfitLocks[name] !== undefined" class="bbi-field-hint">衣着已锁定</span>
+            <span v-if="visualWearLabel(name)" class="bbi-field-hint">穿搭状态 {{ visualWearLabel(name) }}</span>
+            <span v-if="currentVisual.archive.outfitLocks[name] !== undefined || currentVisual.archive.appearanceLocks[name]"
+              class="bbi-field-hint">已锁定 {{ visualFields.filter(field => field === 'outfit' ? currentVisual.archive.outfitLocks[name] !== undefined : currentVisual.archive.appearanceLocks[name]?.[field] !== undefined).map(field => visualLabels[field]).join('、') }}</span>
             <span v-if="currentVisual.archive.sources[name] !== undefined" class="bbi-field-hint">最近更新于第 {{ currentVisual.archive.sources[name] }} 楼</span>
           </button>
         </li>
@@ -455,21 +505,39 @@ function sourceLabel(entry: CharTagEntry): string {
       <ModalMask :open="!!visualDraft" @close="visualDraft = null">
         <div v-if="visualDraft" class="bbi-modal bbi-char-modal" role="dialog" aria-modal="true" aria-label="编辑当前造型">
           <h3>{{ visualDraft.name }}的当前造型</h3>
-          <p class="bbi-field-hint">极速模式会参考这里的造型。点「锁定衣着」并保存，后续自动漫画配图会沿用这套衣着，直到解锁。</p>
+          <p class="bbi-field-hint">锁定的项目优先用于三种漫画模式。衣着锁定时会记住所选的穿法。点保存后生效。</p>
+          <p v-if="outfitLocked && visualDraft.originalLocks.outfit !== undefined" class="bbi-field-hint">锁定时出图用 {{ visualDraft.originalLocks.outfit || '无衣着' }}</p>
           <p v-if="visualDraft.fixedRaw" class="bbi-field-hint">固定档案整串提示词 · {{ visualDraft.fixedRaw }}</p>
           <div v-for="field in visualFields" :key="field" class="bbi-num-row bbi-visual-field">
             <label :for="'bbi-visual-' + field">{{ visualLabels[field] }}</label>
             <input :id="'bbi-visual-' + field" type="text" class="bbi-input"
-              :value="visualDraft.fields[field]" :disabled="field === 'outfit' && (visualDraft.noOutfit || visualDraft.outfitLocked)"
+              :value="visualDraft.fields[field]" :disabled="visualDraft.locks.has(field) || field === 'outfit' && visualDraft.noOutfit"
               placeholder="暂无记录"
               @input="visualDraft.fields[field] = ($event.target as HTMLInputElement).value; visualDraft.restored.delete(field)" />
-            <button type="button" class="bbi-btn bbi-btn-sm" :disabled="field === 'outfit' && visualDraft.outfitLocked" @click="restoreVisualField(field)">恢复固定</button>
+            <span>
+              <button type="button" class="bbi-btn bbi-btn-sm" :disabled="visualDraft.locks.has(field)" @click="restoreVisualField(field)">恢复固定</button>
+              <button type="button" class="bbi-btn bbi-btn-sm" :aria-pressed="visualDraft.locks.has(field)" :aria-label="(visualDraft.locks.has(field) ? '解锁' : '锁定') + visualLabels[field]"
+                :disabled="!visualDraft.locks.has(field) && !visualDraft.fields[field].trim() && !(field === 'outfit' && visualDraft.noOutfit)"
+                @click="visualDraft.locks.has(field) ? visualDraft.locks.delete(field) : visualDraft.locks.add(field)">{{ visualDraft.locks.has(field) ? '解锁' : '锁定' }}</button>
+            </span>
           </div>
-          <label class="bbi-switch-row"><span>明确无衣着</span><input type="checkbox" :checked="visualDraft.noOutfit" :disabled="visualDraft.outfitLocked"
+          <details v-if="draftGarments.length">
+            <summary>穿搭状态</summary>
+            <p class="bbi-field-hint">脱下、解扣或破损只修改这一件的状态，原衣物描述会保留。</p>
+            <div v-for="item in draftGarments" :key="item.key">
+              <strong>{{ item.phrase }}</strong>
+              <label class="bbi-switch-row">已脱下<input type="checkbox" :checked="!!visualDraft.wear[item.key]?.off" :disabled="outfitLocked"
+                @change="editWear(item.key,'off',($event.target as HTMLInputElement).checked)" /></label>
+              <input class="bbi-input" type="text" :aria-label="item.phrase + '的穿法'" placeholder="当前穿法，如 unbuttoned" maxlength="100"
+                :value="visualDraft.wear[item.key]?.fit ?? ''" :disabled="outfitLocked"
+                @input="editWear(item.key,'fit',($event.target as HTMLInputElement).value)" />
+              <input class="bbi-input" type="text" :aria-label="item.phrase + '的状况'" placeholder="衣物状况，如 torn at the cuff" maxlength="100"
+                :value="visualDraft.wear[item.key]?.condition ?? ''" :disabled="outfitLocked"
+                @input="editWear(item.key,'condition',($event.target as HTMLInputElement).value)" />
+            </div>
+          </details>
+          <label v-if="!draftGarments.length" class="bbi-switch-row"><span>明确无衣着</span><input type="checkbox" :checked="visualDraft.noOutfit" :disabled="outfitLocked"
             @change="setVisualOutfitAbsent(($event.target as HTMLInputElement).checked)" /></label>
-          <button type="button" class="bbi-btn bbi-btn-sm" :aria-pressed="visualDraft.outfitLocked"
-            :disabled="!visualDraft.outfitLocked && !visualDraft.noOutfit && !visualDraft.fields.outfit.trim()"
-            @click="visualDraft.outfitLocked = !visualDraft.outfitLocked">{{ visualDraft.outfitLocked ? '解锁衣着' : '锁定衣着' }}</button>
           <button type="button" class="bbi-btn bbi-btn-primary" :disabled="visualSaving" @click="confirmVisual">保存</button>
         </div>
       </ModalMask>
@@ -1035,6 +1103,13 @@ function sourceLabel(entry: CharTagEntry): string {
 .bbi-visual-field > label {
   flex: 0 0 4em;
   white-space: nowrap;
+}
+
+.bbi-visual-field > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .bbi-char-modal {

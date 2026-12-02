@@ -1,6 +1,6 @@
 import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import { readComicCosplay } from './costume';
-import { parseWardrobePatch } from './wardrobe';
+import { parseWardrobePatch, parseWardrobeWear } from './wardrobe';
 
 interface SectionCharacter extends ImageCharacterPrompt { id:string; }
 interface Panel { id:string; description:string; nonCharacter:string; characters:SectionCharacter[]; }
@@ -22,7 +22,7 @@ export function parseComicSections(source:string):ComicSections|null {
   let write:((value:string)=>void)|undefined,lines:string[]=[];
   const flush=()=>{write?.(lines.join('\n').trim());lines=[];};
   for(const line of text.split('\n')){
-    const marker=line.match(/^\s*@(page|panel|character|negative|non_character|outfit|wardrobe|outfit_view|wardrobe_patch|cosplay|position|center)\b(?:[ \t]+(.*?))?[ \t]*$/i);
+    const marker=line.match(/^\s*@(page|panel|character|negative|non_character|outfit|wardrobe|outfit_view|wardrobe_patch|wear|cosplay|position|center)\b(?:[ \t]+(.*?))?[ \t]*$/i);
     if(!marker){if(/^\s*@\w+/.test(line))return null;if(write)lines.push(line);else if(line.trim())return null;continue;}
     flush();write=undefined;
     const kind=marker[1].toLowerCase(),value=marker[2]?.trim()??'';
@@ -53,6 +53,9 @@ export function parseComicSections(source:string):ComicSections|null {
       if(!character)return null;const owned=character;write=v=>{
         try{owned.wardrobePatch=parseWardrobePatch(JSON.parse(value||v));}catch{/* Optional metadata. */}
       };
+    }else if(kind==='wear'){
+      if(!character)return null;
+      const owned=character;write=v=>{try{owned.wear=parseWardrobeWear(JSON.parse(value||v));}catch{/* Optional metadata. */}};
     }else if(kind==='cosplay'){
       if(!character)return null;const owned=character;write=v=>{const source=value||v;try{const raw=JSON.parse(source);owned.cosplay=raw===null?null:readComicCosplay(raw);}catch{owned.cosplay=readComicCosplay(source);}};
     }else if(kind==='non_character'){
@@ -89,6 +92,7 @@ export function writeComicSections(page:ComicSections,characters?:ImageCharacter
       if(character.wardrobe!==undefined)out.push('@wardrobe',character.wardrobe);
       if(character.outfitView!==undefined)out.push('@outfit_view',character.outfitView);
       if(character.wardrobePatch!==undefined)out.push('@wardrobe_patch',JSON.stringify(character.wardrobePatch));
+      if(character.wear!==undefined)out.push('@wear',JSON.stringify(character.wear));
       if(character.cosplay!==undefined)out.push('@cosplay',JSON.stringify(character.cosplay));
       if(character.negative)out.push('@negative',character.negative);
     }

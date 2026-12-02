@@ -17,13 +17,13 @@ interface SlotJob extends Omit<GenerateInput, 'seed'> {
 }
 
 /** Own the task independently of card mounting, scrolling and painting. */
-export async function generateSlot(job: SlotJob): Promise<void> {
+export async function generateSlot(job: SlotJob, afterSavedRewrite = false): Promise<void> {
   const ctx=getContext(),message=ctx?.chat[job.messageId];
   if(!ctx||!message||ctx.getCurrentChatId()!==job.chatId||(message.swipe_id??0)!==job.swipeId) return;
   const key=slotKey(job.chatId,job.messageId,job.swipeId,job.seq,job.slotId),hash=promptHash(job.tag);
   reconcileGen(key,hash);
   const phase=getGenRecord(key)?.phase;
-  if(phase==='queued'||phase==='generating'||isTagPlanning(key)||!job.prompt.trim())return;
+  if(phase==='queued'||phase==='generating'||!afterSavedRewrite&&isTagPlanning(key)||!job.prompt.trim())return;
   const snapshot=captureGenerationSnapshot();if(!snapshot.status.configured)return;
   // Clone at dispatch: a later UI edit must not mutate a queued request.
   const input={...job,characters:job.characters?.map(character=>({...character})),seed:decideSeed(snapshot.backend),
@@ -66,6 +66,6 @@ export function startMarkedFloorGeneration(chatId:string,floor:number,swipeId:nu
     const phase=getGenRecord(key)?.phase??(historyEntries(store,swipeId,hash,seq,content.slotId).length?'ready':latestStaleEntry(store,swipeId,hash,seq,content.slotId)?'stale':'pending');
     if(!shouldAutoGenerate(mode,phase))continue;
     void generateSlot({chatId,messageId:floor,swipeId,seq,tag,slotId:content.slotId,prompt:content.tag,nl:content.nl,negative:content.negative,characters:content.characters,
-      size:effectiveOrientation(snapshot.orientation,content.size),renderProfile:content.renderProfile});
+      size:effectiveOrientation(snapshot.orientation,content.size),renderProfile:content.renderProfile},mode==='force');
   }
 }

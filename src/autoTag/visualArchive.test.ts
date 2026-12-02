@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseVisualState, readVisualArchive, resolveVisualValue, visualPoint, visualStory, VISUAL_EXTRA } from './visualArchive';
+import { parseVisualState, readVisualArchive, resolveVisualValue, visualLockNote, visualPoint, visualStory, VISUAL_EXTRA } from './visualArchive';
 import type { STMessage } from '@/st/context';
 
 const story = (mes: string): STMessage => ({ name: 'AI', is_user: false, is_system: false, mes });
@@ -79,6 +79,32 @@ describe('current look across AI floors', () => {
     chat[0].swipe_id = 1;
     chat[0].mes = chat[0].swipes[1];
     expect(readVisualArchive(chat, 1, []).outfitLocks).toEqual({});
+  });
+
+  it('blocks only locked fields until their individual unlock, while reading old clothes locks', () => {
+    const chat = ['她进门。','她换一件夹克。','用户只解锁头发。','她换了发型和眼睛颜色。'].map(story);
+    for (const [floor, changes] of [
+      {小满:{hair:'long black hair',eyes:'amber eyes',outfit:'blue coat'}},
+      {小满:{hair:'short blonde hair',eyes:'green eyes',outfit:'red jacket',makeup:'soft makeup'}},
+      {},
+      {小满:{hair:'curly red hair',eyes:'blue eyes'}},
+    ].entries()) saved(chat,floor,chat[floor].mes,changes);
+    const first=(chat[0].extra as any)[VISUAL_EXTRA].branches[0];
+    first.manual={...first.points[0],changes:{},appearanceLocks:{小满:{hair:'long black hair',eyes:'amber eyes'}}};
+    const unlock=(chat[2].extra as any)[VISUAL_EXTRA].branches[0];
+    unlock.manual={...unlock.points[0],changes:{},appearanceLocks:{小满:{hair:null}}};
+    expect(readVisualArchive(chat,2,[])).toMatchObject({
+      changes:{小满:{hair:'long black hair',eyes:'amber eyes',outfit:'red jacket',makeup:'soft makeup'}},
+      appearanceLocks:{小满:{hair:'long black hair',eyes:'amber eyes'}},
+    });
+    expect(readVisualArchive(chat,4,[])).toMatchObject({
+      changes:{小满:{hair:'curly red hair',eyes:'amber eyes'}},
+      appearanceLocks:{小满:{eyes:'amber eyes'}},
+    });
+    expect(visualLockNote({},{})).toBe('');
+    const note=visualLockNote({},readVisualArchive(chat,4,[]).appearanceLocks);
+    expect(note).toContain('"小满":{"eyes":"amber eyes"}');
+    expect(note).not.toContain('hair');
   });
 
   it('rejects later summaries that depended on an edited or switched version', () => {

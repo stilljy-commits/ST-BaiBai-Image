@@ -1,9 +1,10 @@
 import type { ImageInsertion, ImagePlan, ImageCharacterPrompt } from '@/autoTag/protocol';
-import { archivedOutfits as outfitsFromChanges, mergeVisualChanges, withoutLockedOutfitChanges, type OutfitLocks } from '@/autoTag/visualArchive';
+import { archivedOutfits as outfitsFromChanges, archivedWear, isAppearanceFieldLocked, mergeVisualChanges, withoutLockedVisualChanges, type AppearanceLocks, type OutfitLocks, type VisualState } from '@/autoTag/visualArchive';
+import { applyComicAppearanceLocks } from './appearanceLocks';
 import type { CharTagEntry } from '@/state/charTags';
 import { applyComicOutfitLock, comicFixedFields, comicWardrobeUpdates, comicCostumeUpdates, finalizeComicCharacters, ComicWardrobeLedger } from './characters';
 import { comicCosplayPrefix, type ComicCostumes } from './costume';
-import type { ComicOutfits } from './wardrobe';
+import { matchWardrobeWear, type ComicOutfits, type ComicWear } from './wardrobe';
 import { comicPanelKey, parseComicSections, comicSectionCharacters, writeComicSections } from './sections';
 
 /** Use an exact, already shared panel location to recover its Base camera.
@@ -58,13 +59,29 @@ function applyInteractions(characters: ImageCharacterPrompt[], interactions: Ima
   }
 }
 
+function checkedVisualState(state: VisualState, outfits: ComicOutfits, entries: readonly CharTagEntry[], locks: OutfitLocks, appearanceLocks: AppearanceLocks): VisualState {
+  const changes = withoutLockedVisualChanges(state.changes, locks, appearanceLocks);
+  let complete = state.complete !== false;
+  const checked = Object.fromEntries(Object.entries(changes).flatMap(([name, { wear, ...fields }]) => {
+    const entry = entries.find(item => item.name === name);
+    const fallback = entry && comicFixedFields(entry).outfit;
+    const configured = fields.outfit === undefined ? outfits[name] : fields.outfit;
+    const valid = matchWardrobeWear(configured ?? fallback ?? '', wear);
+    if(Object.keys(valid).length!==Object.keys(wear??{}).length)complete=false;
+    return Object.keys(valid).length ? [[name, { ...fields, wear: valid }]] :
+      Object.keys(fields).length ? [[name, fields]] : [];
+  }));
+  return complete ? { ...state, changes: checked } : { facts:'', changes:checked, complete:false };
+}
+
 /** Applies the same local completion to standard/simple/fast results. Only
  * accepted wardrobe states are shared, keyed by original source order. */
-export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[],ledger?:ComicWardrobeLedger,locked:ReadonlySet<string>=new Set(),archivedOutfits:ComicOutfits={},recordVisual=false,allowObservedSeed=true,outfitLocks:OutfitLocks={},automaticV2Exclusions=false):void {
+export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[],ledger?:ComicWardrobeLedger,locked:ReadonlySet<string>=new Set(),archivedOutfits:ComicOutfits={},recordVisual=false,allowObservedSeed=true,outfitLocks:OutfitLocks={},automaticV2Exclusions=false,wear?:ComicWear,appearanceLocks:AppearanceLocks={}):void {
   let outfits={...archivedOutfits};
   let costumes:ComicCostumes={};
   const history=ledger??new ComicWardrobeLedger();
   let previousLine=-Infinity;
+  let currentEntries=entries;
   for(const image of [...plan.images].sort((a,b)=>a.sourceLine-b.sourceLine)){
     outfits={...outfits,...history.before(image.sourceLine),...outfitLocks};
     costumes={...costumes,...history.costumesBefore(image.sourceLine)};
@@ -76,6 +93,7 @@ export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[]
     }
     for(const change of [...plan.changes].sort((a,b)=>a.sourceLine-b.sourceLine)){
       if(change.field==='new'||change.sourceLine>image.sourceLine||locked.has(change.name)||
+        isAppearanceFieldLocked(appearanceLocks,change.name,change.field)||
         change.field==='outfit'&&Object.hasOwn(outfitLocks,change.name))continue;
       const entry=current.find(e=>e.name===change.name);
       if(entry&&Object.hasOwn(entry.fields,change.field)){
@@ -87,15 +105,17 @@ export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[]
         }
       }
     }
+    currentEntries=current;
     const sections=parseComicSections(image.tag);
     const drafts=sections?comicSectionCharacters(sections):nativeFraming(image);
     applyInteractions(drafts, image.interactions);
-    const draft=drafts.map(character=>applyComicOutfitLock(character,outfitLocks));
-    if(image.visualState)image.visualState={...image.visualState,changes:withoutLockedOutfitChanges(image.visualState.changes,outfitLocks)};
+    const draft=drafts.map(character=>applyComicAppearanceLocks(applyComicOutfitLock(character,outfitLocks),
+      appearanceLocks,current.find(entry=>entry.name===character.name)?.fields));
+    if(image.visualState)image.visualState={...image.visualState,changes:withoutLockedVisualChanges(image.visualState.changes,outfitLocks,appearanceLocks)};
     const protectKnownOutfit=recordVisual||Object.keys(archivedOutfits).length>0||
       draft.some(character=>character.outfitView!==undefined||character.wardrobePatch!==undefined);
     const endOutfits=outfitsFromChanges(image.visualState?.changes);
-    if(!image.earlyFrame){
+    if(!wear&&!image.earlyFrame){
       for(const [name,outfit] of Object.entries(endOutfits)){
         // A panel change already supplies its own effective moment. Do not
         // apply the final outfit to panels before that change.
@@ -112,18 +132,23 @@ export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[]
     }
     const updates=comicWardrobeUpdates(draft,outfits,costumes,false,protectKnownOutfit,allowObservedSeed);
     const costumeUpdates=comicCostumeUpdates(draft,outfits,costumes,protectKnownOutfit);
-    if (recordVisual && !image.earlyFrame) {
-      const observed = comicWardrobeUpdates(draft, outfits, costumes, true,protectKnownOutfit,allowObservedSeed);
-      if (Object.keys(observed).length) {
-        const state = image.visualState ?? { facts: '', changes: {}, complete: false as const };
-        const clothes = Object.fromEntries(Object.entries(observed).map(([name, outfit]) => [name, { outfit }]));
-        image.visualState = { ...state, changes: mergeVisualChanges(clothes, state.changes) };
+    const observed=recordVisual&&(!image.earlyFrame||wear)
+      ?comicWardrobeUpdates(draft,outfits,costumes,true,protectKnownOutfit,allowObservedSeed):{};
+    const wearUpdates: ComicWear | undefined=wear ? Object.create(null):undefined;
+    const characters=finalizeComicCharacters(draft,{entries:current,outfits,costumes,protectKnownOutfit,allowObservedSeed,outfitLocks,automaticV2Exclusions:automaticV2Exclusions&&!sections,
+      wear:wear && history.wearBefore(image.sourceLine,wear),wearUpdates});
+    const endState=image.visualState && (wear ? checkedVisualState(image.visualState,outfits,current,outfitLocks,appearanceLocks) : image.visualState);
+    if (recordVisual && (!image.earlyFrame||wear)) {
+      const state = endState ?? { facts: '', changes: {}, complete: false as const };
+      const clothes = Object.fromEntries(Object.entries(observed).map(([name, outfit]) => [name, { outfit }]));
+      const worn = Object.fromEntries(Object.entries(wearUpdates ?? {}).map(([name, change]) => [name, { wear: change }]));
+      if (endState || Object.keys(clothes).length || Object.keys(worn).length) {
+        image.visualState = { ...state, changes: mergeVisualChanges(clothes,worn,state.changes) };
       }
-    }
-    const characters=finalizeComicCharacters(draft,{entries:current,outfits,costumes,protectKnownOutfit,allowObservedSeed,outfitLocks,automaticV2Exclusions:automaticV2Exclusions&&!sections});
+    }else if(endState)image.visualState=endState;
     if(sections){image.tag=writeComicSections(sections,characters);image.characters=[];}
     else image.characters=characters;
-    history.accept(image.sourceLine,updates,costumeUpdates);
+    history.accept(image.sourceLine,updates,costumeUpdates,wearUpdates);
     // Keep an end-of-segment change available to later pages, including when
     // this page depicted an earlier point or the character was off screen.
     const endCostumes:ComicCostumes={};
@@ -135,9 +160,18 @@ export function finalizeComicPlan(plan:ImagePlan,entries:readonly CharTagEntry[]
       }
       endCostumes[name]=comicCosplayPrefix(outfit??'')??null;
     }
-    if(Object.keys(endOutfits).length){
-      history.accept(stateLine,endOutfits,endCostumes);
+    const endWear=wear && archivedWear(endState?.changes);
+    if(Object.keys(endOutfits).length||endWear&&Object.keys(endWear).length){
+      history.accept(stateLine,endOutfits,endCostumes,endWear);
     }
     previousLine=image.sourceLine;
+  }
+  if(wear && plan.visualState){
+    const introductions = plan.changes.filter(change => change.field === 'new' && !currentEntries.some(entry => entry.name === change.name));
+    const finalEntries = [...currentEntries];
+    for(const change of introductions){
+      try{finalEntries.push({name:change.name,fields:JSON.parse(change.value),raw:'',nl:change.nl??'',source:'ai',desc:'',history:[]});}catch{/* Validated earlier. */}
+    }
+    plan.visualState=checkedVisualState(plan.visualState,{...outfits,...history.before(Infinity)},finalEntries,outfitLocks,appearanceLocks);
   }
 }

@@ -14,7 +14,7 @@ export class ComicContinuityLedger {
     }
     return records;
   }
-  context(beforeOrdinal: number, prefix: string): { prefix: string; facts?: string; changes?: VisualChanges } {
+  context(beforeOrdinal: number, prefix: string, initialChanges?: VisualChanges): { prefix: string; facts?: string; changes?: VisualChanges } {
     const contiguous = this.confirmed(beforeOrdinal);
     if (!contiguous.length) return {prefix};
     // Verify every replaced segment and separator, not just a coincidentally matching last sentence.
@@ -34,7 +34,7 @@ export class ComicContinuityLedger {
     return {
       prefix: coveredEnd ? prefix.slice(coveredEnd).trimStart() : prefix,
       facts: facts.length ? facts.join('；') : undefined,
-      changes: mergeVisualChanges(...contiguous.map(record => record.state?.changes)),
+      changes: mergeVisualChanges(initialChanges,...contiguous.map(record => record.state?.changes)),
     };
   }
 }

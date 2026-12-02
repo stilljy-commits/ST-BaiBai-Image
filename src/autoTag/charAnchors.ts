@@ -212,6 +212,7 @@ const REF_RESERVED = new Set([
   'non_character',
   'outfit_view',
   'wardrobe_patch',
+  'wear',
   'position',
   'center',
   'outfit',

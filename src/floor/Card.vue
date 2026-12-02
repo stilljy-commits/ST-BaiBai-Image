@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { requestSlotTag } from '@/autoTag/runner';
+import { requestCardSlotTag } from '@/autoTag/runner';
 import type { RenderProfile } from '@/autoTag/renderProfile';
 import { streamSlotState, retryStreamSlot, cancelStreamSlot } from '@/autoTag/streamState';
 import { computed, ref, watch } from 'vue';
@@ -132,6 +132,7 @@ const record = computed(() => getGenRecord(key.value));
 const planning = computed(() => isTagPlanning(key.value));
 
 const streamed = computed(() => streamSlotState(props.slotId));
+const needsPrompt = computed(() => props.pending !== undefined || !props.prompt.trim());
 const phase = computed<Phase>(() => {
   const task = streamed.value;
   if (task?.phase === 'queued') return 'queued';
@@ -273,14 +274,20 @@ const pendingHint = computed(() => {
 
 async function generate(): Promise<void> {
   if (busy.value || planning.value || !configured.value) return;
+  if (needsPrompt.value) { await replanAndGenerate(); return; }
   if (retryStreamSlot(props.slotId)) return;
-  if (props.pending !== undefined || !props.prompt.trim()) { await requestSlotTag(props.messageId, props.seq); return; }
   await generateSlot({
     chatId: props.chatId, messageId: props.messageId, swipeId: props.swipeId, seq: props.seq,
     slotId: props.slotId, tag: props.tag, renderProfile: props.renderProfile,
     prompt: props.prompt, nl: props.nl, negative: props.negative,
     characters: props.characters.map(character => ({ ...character })), size: effectiveSize.value,
   });
+}
+
+async function replanAndGenerate(): Promise<void> {
+  if (busy.value || planning.value || !configured.value) return;
+  const { messageId, seq, chatId, swipeId, tag } = props;
+  await requestCardSlotTag(messageId, seq, { chatId, swipeId, rawTag: tag });
 }
 
 function cancel(): void {
@@ -458,16 +465,19 @@ watch(hash, current => reconcileGen(key.value, current), { immediate: true });
            与出图遮罩互斥(replan/generate 的守卫保证两者不同时在途) -->
       <div v-else-if="planning" class="bbi-figure__busy">
         <span class="bbi-figure__spin" />
-        <span class="bbi-figure__busy-text">AI 重写提示词…</span>
+        <span class="bbi-figure__busy-text">正在生成提示词…</span>
         <button class="bbi-figure__cancel" type="button" @click="cancelReplan">取消</button>
       </div>
 
       <!-- 无图且空闲:生成入口 / 配置引导 -->
-      <div v-if="!imageSrc && !busy" class="bbi-figure__pending">
-        <button v-if="configured" class="bbi-figure__generate" type="button" @click="generate">
-          <Icon name="palette" :size="15" />
-          {{ phase === 'error' ? '重试' : '生成图片' }}
-        </button>
+      <div v-if="!imageSrc && !busy && !planning" class="bbi-figure__pending">
+        <template v-if="configured">
+          <button class="bbi-figure__generate" type="button" @click="generate">
+            <Icon name="palette" :size="15" />
+            {{ needsPrompt ? '重新生成提示词并出图' : phase === 'error' ? '重新出图' : '生成图片' }}
+          </button>
+          <button v-if="!needsPrompt" class="bbi-figure__retry" type="button" @click="replanAndGenerate">重新生成提示词并出图</button>
+        </template>
         <p v-else class="bbi-figure__hint">{{ pendingHint }}</p>
       </div>
 
@@ -562,10 +572,11 @@ watch(hash, current => reconcileGen(key.value, current), { immediate: true });
 
     <!-- 状态行:仅出错 / 提示词已改时出现,平时零占位 -->
     <p v-if="phase === 'error'" class="bbi-figure__status bbi-figure__status--error">
-      {{ error
-      }}<button v-if="configured" class="bbi-figure__retry" type="button" @click="generate">
-        重试
-      </button>
+      {{ streamed?.error || error }}
+      <template v-if="configured && !planning && imageSrc">
+        <button v-if="!needsPrompt" class="bbi-figure__retry" type="button" @click="generate">重新出图</button>
+        <button class="bbi-figure__retry" type="button" @click="replanAndGenerate">重新生成提示词并出图</button>
+      </template>
     </p>
     <p v-else-if="isStale && !busy && !planning" class="bbi-figure__status bbi-figure__status--warn">
       提示词已修改,上图由旧提示词生成;点右上角重绘按新提示词出图

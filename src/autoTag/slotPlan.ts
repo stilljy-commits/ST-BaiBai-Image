@@ -1,4 +1,4 @@
-import { formatPromptText, parseImageTagContent, parseImageTags } from '@/st/imageTagRegex';
+import { formatPromptText, IMAGE_TAG_FIND_REGEX, parseImageTagContent, parseImageTags, stripImageTags } from '@/st/imageTagRegex';
 
 /** 单条已占用画面摘要的截断长度:清单只是给模型「别撞车」用的,不是让它照抄的提示词。 */
 const MAX_SUMMARY = 160;
@@ -54,6 +54,13 @@ export function buildSlotTaskNote(rawSource: string, seq: number, maxSummary = M
     '你的任务是把这同一个画面的提示词重写一遍——依据正文把它写得更准确、更具体，补上漏掉的关键信息，修掉与正文不符或含糊的部分。',
     'images 数组必须恰好返回 1 项。',
   ];
+  const slot = tags[seq] === undefined ? undefined : parseImageTagContent(tags[seq]);
+  if (slot?.pending !== undefined || !current) {
+    const match = [...rawSource.matchAll(new RegExp(IMAGE_TAG_FIND_REGEX))][seq];
+    const before = match && stripImageTags(rawSource.slice(0, match.index)).trim();
+    if (slot?.pending?.trim()) lines.push('', '原配图意图：', slot.pending.trim());
+    if (before) lines.push('', '原位置前的正文末尾：', before.slice(-450));
+  }
   if (current) {
     lines.push('', '这一张当前的提示词（要重写的就是它，画面以它为准）：', current);
   }

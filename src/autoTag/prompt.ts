@@ -1,5 +1,5 @@
 import type { ChatMsg } from '@/api/client';
-import { COMIC_VISUAL_RULES, NAI_INTERACTION_RULE } from '@/comic/rules';
+import { COMIC_VISUAL_RULES, FAST_COMIC_VISUAL_RULES, NAI_INTERACTION_RULE } from '@/comic/rules';
 import { templateSupportsNegative } from '@/backends/comfyTemplates';
 import { getWorkflowPlaceholders } from '@/backends/comfyui';
 import { naiSupportsCharacterPrompts } from '@/backends/nai';
@@ -129,7 +129,7 @@ function backendPromptSpec(options: AutoTagSettings, nlOn: boolean, naiCharPromp
       // V2(Base 行 + 逐人物 Character Prompts)与 V1(@page/@panel 标记)两套协议互斥;
       // 附加块(风格/留白/光影/附加规则)两套共用,V2 规范自带术语映射把旧称呼对到新结构。
       let spec = (environment.nai.comicV2 ? DEFAULT_NAI_COMIC_V2_SPEC : DEFAULT_NAI_COMIC_SPEC)
-        + buildComicAddenda(environment.nai)+'\n\n'+COMIC_VISUAL_RULES+
+        + buildComicAddenda(environment.nai)+'\n\n'+(environment.nai.comicAnalysisMode==='fast' ? FAST_COMIC_VISUAL_RULES : COMIC_VISUAL_RULES)+
         (environment.nai.comicV2?'\n人物条目包含panel位置，衣着按共同规则使用wardrobe、outfitView或wardrobePatch，另有cosplay来源字段（character/work/已明确的costume）；每张图中穿着者首次入镜时写完整已知来源。negative可选，只归本人。':'\n人物标记写@character C编号 原名；衣着按共同规则使用@wardrobe、@outfit_view或@wardrobe_patch；每张图中cosplay穿着者首次入镜时，用@cosplay段写包含角色、已知作品和明确版本的JSON对象，结束写null；专属排除词用@negative。程序转成NAI人物结构。');
       if (planning === 'fixed-markers') spec = spec
         .replace('- position:不变,仍是正文 P 编号。', '- position:直接照抄本次标记的 M 编号,图片插入位置由插件处理;正文 P 编号仅供角色变化时序使用。')
@@ -481,7 +481,8 @@ ${comicOn ? '同格动作关系用 images[].interactions。造型存档用 image
   if (thinking) messages.push({ role: 'system', content: thinking });
   const libraryBlock = library?.trim() || `【角色固定外貌库】[system-maintained; currently empty]\n（当前为空，没有任何角色已建档。世界书、角色卡、柏宝书和正文只提供建档依据；未列在本区块中的正式角色必须通过 field:"new" 建档。）`;
   const archiveTask = fastComicOn
-    ? '【造型存档】照常返回 images 和 changes。每张图附 visualState，例如 {"complete":true,"facts":"简短的当前地点、光线与道具状态","changes":{"原名":{"outfit":"yellow raincoat","hair":"ponytail"}}}。changes 记录本段末仍成立的新造型，包括上下文内的明确换装。画格wardrobe或wardrobePatch已经准确记录段末衣着时，不必再抄一遍。字段限 outfit/hair/eyes/skin/body/extra/makeup；无变化填 {}，恢复固定值写 null，明确无衣着才写 outfit:""。特写裁切和道具遮挡都不算换装。若另附续接正文，将其中明确发生的变化合入第一个完整状态。无法确认全部前情时填 complete:false、facts:""，已明确的造型仍填 changes。'
+    ? '【造型存档】images[].visualState 记段末状态，格式 {"complete":true,"facts":"简短的场景事实","changes":{"原名":{"wear":{"red wool coat":{"off":true}}}}}。changes 只填画格未记录的段末变化，限 outfit/wear/hair/eyes/skin/body/extra/makeup；无变化填 {}。outfit 只记整套配置，临时穿脱写 wear。首次在某格可见的变化写该格人物栏，段末状态不会应用到本页早些时候的画格。若有续接正文，把已明确的变化合入首个相应状态；无法确认前情时填 complete:false、facts:""。'
+      + (planning==='select-scenes' ? '正文分析完但未出图，或末图后还有穿搭变化时，在 JSON 顶层用同格式 visualState 记录尚未保存的楼末变化。' : '')
     : '';
   const taskBlock = [taskNote?.trim(), archiveTask].filter(Boolean).map(text => `${text}\n\n`).join('');
   const userContent = `${memoryText ? `${memoryText}\n\n` : ''}${libraryBlock}\n\n${taskBlock}${previous ? `${previous}\n\n` : ''}--- 目标正文｜${roleLabel(context, targetFloor)} ---\n${preparedTarget.promptText}`;

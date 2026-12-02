@@ -10,22 +10,27 @@ vi.mock('@/autoTag/streamInlinePreview',async importOriginal=>({...await importO
 }}));
 vi.mock('@/st/context',async importOriginal=>({...await importOriginal<typeof import('@/st/context')>(),getContext:()=>h.ctx}));
 vi.mock('@/api/client',()=>({requestCompletion:(_c:unknown,m:any,o:any)=>new Promise<void>((resolve,reject)=>h.analyses.push({m,o,resolve,reject})),requestViaMainApi:(m:any,o:any)=>new Promise<void>((resolve,reject)=>h.analyses.push({m,o,resolve,reject}))}));
-vi.mock('@/autoTag/prompt',()=>({captureAutoTagEnvironment:()=>({profile:{...h.profile},nai:JSON.parse(JSON.stringify(settings.nai))}),buildAutoTagMessages:async(_c:any,_f:any,o:any,_m:any,t:any,a:any,n:any,_p:any,_e:any,planning:any)=>[{role:'user',content:t.promptText,options:o,note:n,library:a,planning,analysisMode:_e.nai.comicAnalysisMode,targetFloor:_f}]}));
+vi.mock('@/autoTag/prompt',()=>({autoTagProfile:()=>({...h.profile}),captureAutoTagEnvironment:()=>({profile:{...h.profile},backend:'nai',nai:JSON.parse(JSON.stringify(settings.nai))}),buildAutoTagMessages:async(_c:any,_f:any,o:any,_m:any,t:any,a:any,n:any,_p:any,_e:any,planning:any)=>[{role:'user',content:t.promptText,options:o,note:n,library:a,planning,analysisMode:_e.nai.comicAnalysisMode,targetFloor:_f}]}));
 vi.mock('@/autoTag/bookMemory',()=>({readBookMemory:()=>null}));
 vi.mock('@/autoTag/charAnchors',()=>({resolveCharAnchors:(entries:any[])=>({text:JSON.stringify(entries),entries}),applyPositionedCharRefs:(text:string)=>({text,unknown:[]})}));
 vi.mock('@/state/charTags',()=>({CHAR_TAG_FIELDS:['sex','hair','eyes','fandom','outfit'],BBI_CHAR_EXTRA_KEY:'chars',charTagsBeforeFloor:()=>[],lockedCharTagNames:()=>new Set(),readCharTagFloorDelta:()=>null,makeCharTagFloorDelta:(x:any)=>x,recomputeCharTags:()=>{},createCharTagNewOp:(x:any,r:any)=>({...x,kind:'new',reason:r,at:Date.now()}),createCharTagSetOp:(name:any,field:any,value:any,reason:any)=>({kind:'set',name,field,value,reason,at:Date.now()}),emptyCharFields:()=>({}),applyCharTagOps:(entries:any[],ops:any[])=>[...entries,...ops.filter(op=>op.kind==='new').map(op=>({name:op.name,fields:op.fields,raw:op.raw,nl:op.nl,history:[]}))]}));
 vi.mock('@/floor/hydrate',()=>({hydrateMessage:vi.fn()}));
-vi.mock('@/floor/storage',()=>({saveImageResult:vi.fn(async()=>{if(h.saveWait)await h.saveWait;return {};})}));
+vi.mock('@/floor/storage',async importOriginal=>({...await importOriginal<typeof import('@/floor/storage')>(),
+  saveImageResult:vi.fn(async()=>{if(h.saveWait)await h.saveWait;return {};})}));
 vi.mock('@/st/messageEdit',async importOriginal=>({ ...await importOriginal<typeof import('@/st/messageEdit')>(),ensureFloorRendered:vi.fn(async()=>true) }));
 vi.mock('@/generate',()=>({captureGenerationSnapshot:()=>({backend:'nai',nai:{seed:42,model:'nai-diffusion-5-full'},status:{configured:true},comfy:{},orientation:'auto'}),decideSeed:()=>42,
-  generateImage:(input:any,signal:any,progress:any={})=>new Promise(resolve=>{h.images.push({input,signal,progress,resolve});if(!h.holdImageStart)progress.onStart?.();})}));
+  generateImage:(input:any,signal:any,progress:any={})=>new Promise((resolve,reject)=>{h.images.push({input,signal,progress,resolve,reject});if(!h.holdImageStart)progress.onStart?.();})}));
 import { settings } from '@/state/settings';
 import { STREAM_SCENE_SUBJECT_RULE } from './sceneRules';
 import { beginStreamSession, feedStreamText, finishStreamInput, markStreamHostFinished, streamRecoveryTarget, reconcileStreamFloor, cancelStreamSessions, refreshStreamPreviews, invalidateStreamOwners, stopCurrentStream } from './streamRunner';
 import { saveImageResult } from '@/floor/storage';
-import { parseImageTags, parseImageTagContent } from '@/st/imageTagRegex';
-import { cancelStreamSlot, retryStreamSlot, streamSlotState } from '@/autoTag/streamState';
+import { parseImageTags, parseImageTagContent, serializeImageTag } from '@/st/imageTagRegex';
+import { cancelStreamSlot, registerStreamActions, retryStreamSlot, streamSlotState, updateStreamSlot } from '@/autoTag/streamState';
+import { requestCardSlotTag } from '@/autoTag/runner';
+import { generateSlot } from '@/floor/generateSlot';
+import { clearAllGen, getGenRecord, slotKey } from '@/floor/genState';
 import { readVisualArchive, saveVisualArchive } from '@/autoTag/visualArchive';
+import { wardrobeId } from '@/comic/wardrobe';
 const flush=async()=>{for(let i=0;i<35;i++)await Promise.resolve();};
 const body='她打开门。\n[img: 门口相见]\n他交出钥匙。\n[img: 钥匙交接]';
 const ai=(mes:string)=>({name:'Char',is_user:false,is_system:false,mes,send_date:'same-message',extra:{}});
@@ -48,13 +53,69 @@ beforeEach(()=>{
   settings.channels=[];settings.assignments.tagGen='';
   settings.enabled=true;settings.defaultBackend='nai';settings.nai.comicMode=false;settings.nai.comicAnalysisMode='standard';settings.nai.comicReasoningByModel={};
   Object.assign(settings.autoTag,{enabled:true,streamGen:true,streamPreview:false,streamInlinePreview:false,streamProgressivePages:false,autoGenerate:true,minImages:0,maxImages:2,retryCount:0,streamAnalysisConcurrency:2,streamAnalysisBatchSize:3});
-  vi.stubGlobal('toastr',{warning:vi.fn(),info:vi.fn(),success:vi.fn()});
+  vi.stubGlobal('toastr',{warning:vi.fn(),info:vi.fn(),success:vi.fn(),error:vi.fn()});
   vi.stubGlobal('document',{getElementById:()=>null,querySelector:()=>({querySelector:()=>null})});
 });
-afterEach(()=>{cancelStreamSessions();vi.unstubAllGlobals();});
+afterEach(()=>{cancelStreamSessions();clearAllGen();vi.unstubAllGlobals();});
 const story=(count:number)=>Array.from({length:count},(_,i)=>`事件${i}发生。\n[img: 画面${i}]`).join('\n');
 async function attachStory(text:string){h.ctx.chat.push(ai(text));await reconcileStreamFloor(1,'A');await flush();}
 async function pendingStory(text=body){beginStreamSession('A');feedStreamText(text);await flush();await attachStory(text);}
+
+describe('recover a failed card with one click',()=>{
+ function setup(pending=false){
+  useComicChannel();settings.autoTag.autoGenerate=false;
+  const slot='failed-card';
+  const old=serializeImageTag({tag:pending?'':'SFW, rejected-old-prompt',nl:'',negative:'',characters:[],size:'portrait',slotId:slot,
+    ...(pending?{pending:'车站看地图'}:{})});
+  const sibling=serializeImageTag({tag:'SFW, waiting at a bench',nl:'',negative:'',characters:[],size:'portrait',slotId:'sibling'});
+  h.ctx.chat.push(ai('小雪在车站打开地图。\n'+old+'\n\n同伴在长椅旁等候。\n'+sibling));
+  const owner={chatId:'A',swipeId:0,rawTag:old};
+  const oldRetry=vi.fn(),cancel=vi.fn();
+  updateStreamSlot(slot,{phase:'error',error:'previous failure'});
+  registerStreamActions(slot,{retry:oldRetry,cancel});
+  return {owner,slot,sibling,oldRetry,cancel};
+ }
+ it.each([true,false])('rebuilds only the targeted slot while avoiding duplicate calls, pending=%s',async pending=>{
+  const {owner,slot,sibling,oldRetry,cancel}=setup(pending);
+  const running=requestCardSlotTag(1,0,owner);
+  expect(requestCardSlotTag(1,0,owner)).toBe(running);
+  await flush();
+  expect(h.analyses).toHaveLength(1);
+  expect(h.images).toHaveLength(0);
+  if(pending) expect(h.analyses[0].m[0].note).toContain('车站看地图');
+  const task=h.analyses[0],position=task.m[0].content.match(/⟦(P\d+)⟧/)[1];
+  task.o.validate(JSON.stringify({changes:[],images:[nativePage(position,{tag:'SFW, station, reading a map'})]}));task.resolve();
+  await running;await flush();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(oldRetry).not.toHaveBeenCalled();
+  expect(h.images).toHaveLength(1);
+  expect(h.images[0].input.prompt).toBe('SFW, station, reading a map');
+  const [newTag,other]=parseImageTags(h.ctx.chat[1].mes);
+  expect(parseImageTagContent(newTag)).toMatchObject({tag:'SFW, station, reading a map',slotId:slot});
+  expect(other).toBe(sibling);
+  h.images[0].reject(Error('NAI unavailable'));await flush();
+  expect(getGenRecord(slotKey('A',1,0,0,slot))?.phase).toBe('error');
+  const redraw=generateSlot({chatId:'A',messageId:1,swipeId:0,seq:0,slotId:slot,tag:newTag,prompt:parseImageTagContent(newTag).tag});
+  await flush();
+  expect(h.analyses).toHaveLength(1);
+  expect(h.images).toHaveLength(2);
+  expect(h.images[1].input.prompt).toBe(h.images[0].input.prompt);
+  finishImage(1);await redraw;
+ });
+ it('makes no NAI call if the new response is invalid and keeps both saved tags',async()=>{
+  const {owner,slot,sibling,oldRetry,cancel}=setup(false);
+  const running=requestCardSlotTag(1,0,owner);await flush();
+  const task=h.analyses[0];
+  try{task.o.validate('This is not JSON');}catch(error){task.reject(error);}
+  await running;await flush();
+  expect(h.analyses).toHaveLength(1);
+  expect(h.images).toHaveLength(0);
+  expect(parseImageTags(h.ctx.chat[1].mes)).toEqual([owner.rawTag,sibling]);
+  expect(cancel).not.toHaveBeenCalled();
+  expect(oldRetry).not.toHaveBeenCalled();
+  cancelStreamSlot(slot);
+ });
+});
 
 describe('real stream runner with fixed groups of three',()=>{
   it('releases a short final batch and starts NAI before any final floor or rendered event exists',async()=>{
@@ -469,7 +530,56 @@ it.each(['standard','simple','fast'] as const)('uses an actual saved outfit lock
   expect(h.images[0].input.characters[0].tag).not.toContain('green jacket');
 });
 
+it.each(['standard','simple','fast'] as const)('sends a saved appearance lock through %s without clobbering other people or traits',async mode=>{
+  useComicChannel();settings.nai.comicAnalysisMode=mode;settings.autoTag.streamAnalysisBatchSize=1;
+  const previous=ai('小雪在门边等候。');
+  h.ctx.chat.push(previous,{name:'User',is_user:true,is_system:false,mes:'继续'});
+  const basis=readVisualArchive(h.ctx.chat,1,[]).basis;
+  expect(await saveVisualArchive(1,'A',previous,null,[],basis,[],undefined,undefined,
+    {小雪:{hair:'long black hair',eyes:'amber eyes',extra:'frameless glasses'}})).toBe(true);
+  beginStreamSession('A');feedStreamText('小雪和同伴并肩挥手去车站。\n[img: 车站并肩挥手]');await flush();
+  const task=h.analyses[0],panel='This is the main panel.';
+  expect(task.m[0].note).toContain('【本聊天锁定外观】{"小雪":{"hair":"long black hair","eyes":"amber eyes","extra":"frameless glasses"}}');
+  task.o.validate(JSON.stringify({changes:[
+    {name:'小雪',position:'P1',field:'hair',value:'short blonde hair'},
+    {name:'小雪',position:'P1',field:'skin',value:'tan skin'},
+  ],images:[nativePage('M1',{tag:panel+' Full body.',characters:[
+    {name:'小雪',panel,tag:'girl, short blonde hair, green eyes, sunglasses, waving, smiling, red coat, tan skin'},
+    {name:'同伴',panel,tag:'girl, short blonde hair, green eyes, sunglasses, gray coat'},
+  ]})]}));task.resolve();await flush();
+  expect(h.analyses).toHaveLength(1);expect(h.images).toHaveLength(1);
+  const [locked,unlocked]=h.images[0].input.characters;
+  expect(locked.tag).toMatch(/waving, smiling, red coat, tan skin, long black hair, amber eyes, frameless glasses/);
+  expect(locked.tag).not.toMatch(/short blonde hair|green eyes|sunglasses/);
+  expect(unlocked.tag).toMatch(/short blonde hair, green eyes, sunglasses, gray coat/);
+});
+
 describe('fast visual archive integrated with native comic plans',()=>{
+ it('reconciles a late-arriving wardrobe before sending and saving the next page wear',async()=>{
+  useComicChannel();
+  Object.assign(settings.autoTag,{streamAnalysisBatchSize:1,streamAnalysisConcurrency:2});
+  const text='小雪穿上带黄铜扣的红色羊毛外套，走进门厅。\n[img: 刚进门]\n她脱下外套，搭在椅背上。\n[img: 脱去外套]';
+  const coat='red wool coat with brass buttons', shirt='white turtleneck', outfit=coat+', '+shirt;
+  beginStreamSession('A');feedStreamText(text);await flush();await attachStory(text);
+  const panel='This is the main panel.';
+  function deliver(index:number,fields:object){
+    const task=h.analyses[index];
+    task.o.validate(JSON.stringify({changes:[],images:[nativePage('M1',{
+      tag:panel+' Full body.',characters:[{name:'小雪',panel,tag:'girl, full body',...fields}],
+    })]}));task.resolve();
+  }
+  deliver(1,{wear:{[wardrobeId(coat)]:{off:true}}});await flush();
+  expect(h.images).toHaveLength(0);
+  deliver(0,{wardrobe:outfit});await flush();await flush();
+  expect(h.analyses).toHaveLength(2);
+  expect(h.images).toHaveLength(2);
+  expect(h.images[0].input.characters[0].tag).toContain(outfit);
+  expect(h.images[1].input.characters[0].tag).toContain(shirt);
+  expect(h.images[1].input.characters[0].tag).not.toContain(coat);
+  const archive=readVisualArchive(h.ctx.chat,2,[]);
+  expect(archive.changes.小雪).toMatchObject({outfit,wear:{[coat]:{off:true}}});
+ });
+
  it('does not let a later legacy shorthand seed the wardrobe ahead of an earlier full record',async()=>{
   useComicChannel();
   settings.autoTag.streamAnalysisBatchSize=1;

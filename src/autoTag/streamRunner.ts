@@ -1,7 +1,7 @@
 import { ComicContinuityLedger } from '@/autoTag/comicContinuity';
 import { recordStreamDiagnostic } from '@/autoTag/diagnostics';
-import { archivedOutfits, mergeVisualChanges, outfitLockNote, readVisualArchive, saveVisualArchive, visualArchiveNote, visualPoint, visualPointsForImages, visualStory, type OutfitLocks } from '@/autoTag/visualArchive';
-import type { ComicOutfits } from '@/comic/wardrobe';
+import { archivedOutfits, archivedWear, isAppearanceFieldLocked, readVisualArchive, saveVisualArchive, visualArchiveNote, visualLockNote, visualPoint, visualPointsForImages, visualStory, withoutLockedVisualChanges, type AppearanceLocks, type OutfitLocks } from '@/autoTag/visualArchive';
+import type { ComicOutfits, ComicWear } from '@/comic/wardrobe';
 import { ComicWardrobeLedger, needsComicClothingHistory } from '@/comic/characters';
 import { parseComicSections, comicSectionCharacters } from '@/comic/sections';
 import { comicCosplayContext } from '@/comic/costume';
@@ -136,6 +136,13 @@ export function beginStreamSession(chatId: string, type = 'normal'): void {
           const refreshed=payload.refresh();
           // Preserve slot identity and ownership; only refresh local visual completion.
           payload.image.tag=refreshed.tag;payload.image.characters=refreshed.characters;
+          if(fastComicAnalysis(s)&&JSON.stringify(payload.image.visualState)!==JSON.stringify(refreshed.visualState)){
+            payload.image.visualState=refreshed.visualState;
+            if(job.input.raw){
+              acceptFastVisual(s,job,payload.image);
+              void saveFastStreamArchive(s).catch(error=>log('stream:visual-archive-error',String(error)));
+            }
+          }
         }
         const start = performance.now();
         if (s.generation.backend === 'nai') { job.phase = 'queued'; publish(s, job); }
@@ -284,10 +291,13 @@ function analysisAnchors(s: Session): ReturnType<typeof resolveCharAnchors> {
   const introduced = planChangeOps({ images: [], changes: [...s.established.values()] }).map(item => item.op);
   return resolveCharAnchors(applyCharTagOps(entries, introduced, floor, locked), locked,s.profile.mode!=='illustration');
 }
-function preparePlan(s: Session, plan: ImagePlan, anchors: ReturnType<typeof resolveCharAnchors>, outfits: ComicOutfits = {}, allowObservedSeed = true, outfitLocks?: OutfitLocks): ImagePlan {
+function preparePlan(s: Session, plan: ImagePlan, anchors: ReturnType<typeof resolveCharAnchors>, outfits: ComicOutfits = {}, allowObservedSeed = true, outfitLocks?: OutfitLocks, wear?: ComicWear, appearanceLocks: AppearanceLocks = {}): ImagePlan {
   const profile = s.promptEnvironment.profile;
   if (profile.naiCharPrompts && profile.nl && plan.changes.some(change => change.field === 'new' && !change.nl?.trim())) {
     throw new Error('NAI 4.5/V5 建档必须附带 nl 外貌描述');
+  }
+  if (Object.keys(appearanceLocks).length) {
+    plan.changes = plan.changes.filter(change=>!isAppearanceFieldLocked(appearanceLocks,change.name,change.field));
   }
   mergeStreamProfiles(plan, s.established);
   const ops = planChangeOps(plan), locked = lockedCharTagNames();
@@ -310,9 +320,9 @@ function preparePlan(s: Session, plan: ImagePlan, anchors: ReturnType<typeof res
     for(const image of plan.images){
       const draft=jsonCopy(image);
       const sections=parseComicSections(draft.tag),characters=sections?comicSectionCharacters(sections):draft.characters;
-      refreshPlans.set(image,{needsClothingHistory:needsComicClothingHistory(characters)||fastComicAnalysis(s)&&characters.some(character=>character.wardrobe===undefined),refresh:()=>{const fresh={images:[jsonCopy(draft)],changes};finalizeComicPlan(fresh,entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks,s.profile.mode==='comic-v2');return fresh.images[0];}});
+      refreshPlans.set(image,{needsClothingHistory:needsComicClothingHistory(characters)||fastComicAnalysis(s)&&characters.some(character=>character.wardrobe===undefined||character.wear),refresh:()=>{const fresh={images:[jsonCopy(draft)],changes};finalizeComicPlan(fresh,entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks,s.profile.mode==='comic-v2',wear,appearanceLocks);return fresh.images[0];}});
     }
-    finalizeComicPlan(plan,anchors.entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks,s.profile.mode==='comic-v2');
+    finalizeComicPlan(plan,anchors.entries,s.wardrobe,locked,outfits,fastComicAnalysis(s),allowObservedSeed,outfitLocks,s.profile.mode==='comic-v2',wear,appearanceLocks);
   }
   return plan;
 }
@@ -355,31 +365,32 @@ async function streamAnalysisRequest(s: Session, jobs: Job[], batch: ReturnType<
   const visual = s.profile.mode !== 'illustration' ? readVisualArchive(ctx.chat, floor, s.stripTags, s.continuationBase?.length, { includePending: false }) : undefined;
   const archive = fastComicAnalysis(s) ? visual : undefined;
   const outfitLocks = visual?.outfitLocks ?? {};
-  let visualNote = '', outfits: ComicOutfits = {};
+  const appearanceLocks = visual?.appearanceLocks ?? {};
+  let visualNote = '', outfits: ComicOutfits = {}, wear: ComicWear | undefined;
   if (archive) {
     s.visualBasis ??= archive.basis;
-    const continuity = s.continuity.context(jobs[0].ordinal, prefix);
+    const continuity = s.continuity.context(jobs[0].ordinal, prefix,archive.changes);
     prefix = continuity.prefix;
-    const changes = mergeVisualChanges(archive.changes, continuity.changes);
-    for (const [name, outfit] of Object.entries(outfitLocks)) changes[name] = { ...changes[name], outfit };
+    const changes = withoutLockedVisualChanges(continuity.changes??archive.changes,outfitLocks,appearanceLocks);
     visualNote = visualArchiveNote({
       pending: '',
       facts: continuity.facts || archive.facts, changes,
     });
     outfits = archivedOutfits(changes);
+    wear = archivedWear(changes);
   }
   const memory = archive ? null : readBookMemory(floor, scanText, s.context.name1);
   const instructions = progressive ? batch.instructions.replace('输出顺序不限。', '') : batch.instructions;
   const outputOrder = progressive ? '仅调整返回顺序：先完整输出changes，再输出images；images按本批M编号先后写，每页写完不回改。输出字段、画面要求不变。' : '';
   const costumes = s.profile.mode === 'illustration' ? '' : comicCosplayContext(s.wardrobe.costumesBefore(first.sourceLine));
-  const note = [analysisScope(s), instructions, outputOrder, costumes, visualNote, outfitLockNote(outfitLocks, !archive),
+  const note = [analysisScope(s), instructions, outputOrder, costumes, visualNote, visualLockNote(outfitLocks,appearanceLocks),
     prefix && '画面与已给定事实一致。此前正文仅作服装、道具、场景连续性依据，不在此前正文另选图片：\n' + prefix,
   ].filter(Boolean).join('\n');
   const context = { ...ctx, chat: [...ctx.chat] };
   context.chat[floor] = { name: s.context.name2 || 'Assistant', is_user: false, is_system: false, mes: scanText };
   const messages = await buildAutoTagMessages(context, floor, { ...s.options, minImages: jobs.length, maxImages: jobs.length },
     memory, batch.target, anchors.text, note, s.promptEnvironment.profile, s.promptEnvironment, 'fixed-markers');
-  return { anchors, outfits, outfitLocks, messages, reusedChars: originalPrefix.length - prefix.length };
+  return { anchors, outfits, outfitLocks, wear, appearanceLocks, messages, reusedChars: originalPrefix.length - prefix.length };
 }
 
 async function analyze(s: Session, job: Job): Promise<Payload> {
@@ -387,7 +398,7 @@ async function analyze(s: Session, job: Job): Promise<Payload> {
   log('stream:analysis-prepare',{jobs:[job.id],at:Date.now()});
   if (!ownerValid(s)) throw new Error('聊天已切换');
   const batch = prepareStreamBatch([job], s.stripTags, simpleComicAnalysis(s)), target = batch.target;
-  const { anchors, outfits, outfitLocks, messages, reusedChars } = await streamAnalysisRequest(s, [job], batch);
+  const { anchors, outfits, outfitLocks, wear, appearanceLocks, messages, reusedChars } = await streamAnalysisRequest(s, [job], batch);
   const preparedAt = performance.now(), promptChars = messages.reduce((total, message) => total + message.content.length, 0);
   log('stream:analysis-request-start',{jobs:[job.id],at:Date.now(),prepareMs:Math.round(preparedAt-start)});
   let payload: Payload | undefined;
@@ -400,7 +411,7 @@ async function analyze(s: Session, job: Job): Promise<Payload> {
         responseChars = raw.length;
         const parsed = parseImagePlan(raw, target.segments, 1, 1, batch.markerTargets);
         splitStreamBatch(parsed, batch);
-        const plan = preparePlan(s, parsed, anchors, outfits, !s.core.hasEarlierAnalysesPending(job), outfitLocks);
+        const plan = preparePlan(s, parsed, anchors, outfits, !s.core.hasEarlierAnalysesPending(job), outfitLocks, wear,appearanceLocks);
         const image = plan.images[0];
         acceptFastVisual(s, job, image);
         payload = imagePayload(s,image,plan.changes);
@@ -425,7 +436,7 @@ async function analyzeBatch(s: Session, jobs: Job[], ready?: (index:number,paylo
   if (!ownerValid(s)) throw new Error('聊天已切换');
   const batch = prepareStreamBatch(jobs, s.stripTags, simpleComicAnalysis(s));
   const progressive = !!s.channel && s.profile.mode !== 'illustration' && s.options.streamProgressivePages === true;
-  const { anchors, outfits, outfitLocks, messages, reusedChars } = await streamAnalysisRequest(s, jobs, batch, progressive);
+  const { anchors, outfits, outfitLocks, wear, appearanceLocks, messages, reusedChars } = await streamAnalysisRequest(s, jobs, batch, progressive);
   const preparedAt = performance.now(), requestStart = preparedAt;
   log('stream:analysis-request-start',{jobs:jobs.map(job=>job.id),at:Date.now(),prepareMs:Math.round(preparedAt-start)});
   const controller = new AbortController();
@@ -454,7 +465,7 @@ async function analyzeBatch(s: Session, jobs: Job[], ready?: (index:number,paylo
         if(!batch.groups[index].positions.includes(parsed.images[0].position))throw new Error('逐页返回错配标记');
         const fingerprint=JSON.stringify(parsed.images[0]),changes=JSON.stringify(parsed.changes);
         if(changesFingerprint!==undefined&&changesFingerprint!==changes)throw new Error('逐页返回修改了已确认的角色变化');
-        const plan=preparePlan(s,parsed,anchors,outfits,!s.core.hasEarlierAnalysesPending(jobs[0]),outfitLocks),payload=imagePayload(s,plan.images[0],plan.changes);
+        const plan=preparePlan(s,parsed,anchors,outfits,!s.core.hasEarlierAnalysesPending(jobs[0]),outfitLocks,wear,appearanceLocks),payload=imagePayload(s,plan.images[0],plan.changes);
         accepted.set(index,payload);fingerprints.set(index,fingerprint);changesFingerprint=changes;
         acceptFastVisual(s, job, plan.images[0]);
         job.analysisError=undefined;ready?.(index,payload);
@@ -483,7 +494,7 @@ async function analyzeBatch(s: Session, jobs: Job[], ready?: (index:number,paylo
           payloads=jobs.map((_,index)=>accepted.get(index)!);return;
         }
       }
-      const plan = preparePlan(s, parsed, anchors, outfits, !s.core.hasEarlierAnalysesPending(jobs[0]), outfitLocks);
+      const plan = preparePlan(s, parsed, anchors, outfits, !s.core.hasEarlierAnalysesPending(jobs[0]), outfitLocks, wear,appearanceLocks);
       payloads = splitStreamBatch(plan, batch).map((image, index) => {
         acceptFastVisual(s, jobs[index], image);
         return imagePayload(s, image, plan.changes);
@@ -641,19 +652,21 @@ async function supplement(s: Session, count: number): Promise<void> {
     if (controller.signal.aborted || !ownerValid(s)) return;
     const entries = charTagsBeforeFloor(s.binding!.floor + 1), known = new Set(entries.map(entry => entry.name));
     const missingIntroductions = planChangeOps({ images: [], changes: [...s.established.values()].filter(change => !known.has(change.name)) }).map(item => item.op);
-    const anchors = resolveCharAnchors(applyCharTagOps(entries, missingIntroductions, s.binding!.floor, lockedCharTagNames()), lockedCharTagNames(),s.profile.mode!=='illustration');
     const visual = s.profile.mode !== 'illustration' ? readVisualArchive(getContext()!.chat, s.binding!.floor, s.stripTags) : undefined;
     const archive = fastComicAnalysis(s) ? visual : undefined;
     const outfitLocks = visual?.outfitLocks ?? {};
+    const appearanceLocks = visual?.appearanceLocks ?? {};
+    const locked = lockedCharTagNames();
+    const anchors = resolveCharAnchors(applyCharTagOps(entries, missingIntroductions, s.binding!.floor, locked), locked,s.profile.mode!=='illustration');
     visualBasis = archive?.basis;
     const messages = await buildAutoTagMessages(s.context, s.binding!.floor, { ...s.options, minImages: needed, maxImages: needed },
       archive ? null : readBookMemory(s.binding!.floor, s.body!, s.context.name1), target, anchors.text,
-      [note, archive ? visualArchiveNote(archive) : '', outfitLockNote(outfitLocks, !archive)].filter(Boolean).join('\n'),
+      [note, archive ? visualArchiveNote({...archive,changes:withoutLockedVisualChanges(archive.changes,outfitLocks,appearanceLocks)}) : '', visualLockNote(outfitLocks,appearanceLocks)].filter(Boolean).join('\n'),
       s.promptEnvironment.profile, s.promptEnvironment, 'select-scenes');
     for (let attempt = 0; attempt <= Math.max(0, s.options.retryCount); attempt++) {
       if (controller.signal.aborted) return;
       try {
-        await completion(s, messages, controller.signal, raw => { plan = preparePlan(s, parseImagePlan(raw, target.segments, needed, needed), anchors, archivedOutfits(archive?.changes), true, outfitLocks); },'流式配图 · 文末补充');
+        await completion(s, messages, controller.signal, raw => { plan = preparePlan(s, parseImagePlan(raw, target.segments, needed, needed), anchors, archivedOutfits(archive?.changes), true, outfitLocks, archive && archivedWear(archive.changes),appearanceLocks); },'流式配图 · 文末补充');
         if (plan) break;
       } catch (error) { lastError = error; }
     }
@@ -673,7 +686,7 @@ async function supplement(s: Session, count: number): Promise<void> {
   const basis = visualBasis;
   if (basis !== undefined) {
     const { floor, message, expectedSwipe } = s.binding;
-    const points = visualPointsForImages(s.body, s.stripTags, added.map(job => job.payload!.image), false);
+    const points = visualPointsForImages(s.body, s.stripTags, added.map(job => job.payload!.image), false, plan.visualState);
     if (points.length) void serial(s, async () => {
       if (!ownerValid(s)) return;
       await saveVisualArchive(floor, s.chatId, message, expectedSwipe, s.stripTags, basis, points);

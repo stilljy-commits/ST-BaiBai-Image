@@ -2,18 +2,21 @@ import { shallowRef } from 'vue';
 import { cleanTargetText, maskStreamStorySource } from './clean';
 import { getContext, isAiStoryMessage, type STMessage } from '@/st/context';
 import { applyMessageText } from '@/st/messageEdit';
-import type { ComicOutfits } from '@/comic/wardrobe';
+import { activeWardrobeWear, matchWardrobeWear, mergeWardrobeWear, parseWardrobeWear, wardrobeId, wardrobeParts, type ComicOutfits, type ComicWear, type WardrobeWear } from '@/comic/wardrobe';
 
 export const VISUAL_EXTRA = 'bbiVisualArchive';
 export const VISUAL_LOOK_FIELDS = ['hair', 'eyes', 'skin', 'body', 'extra', 'makeup'] as const;
 export type VisualLookField = typeof VISUAL_LOOK_FIELDS[number];
-export type VisualFields = Partial<Record<VisualLookField | 'outfit', string | null>>;
+type VisualTextField = VisualLookField | 'outfit';
+export type VisualFields = Partial<Record<VisualTextField, string | null>> & { wear?: WardrobeWear };
 export type VisualChanges = Record<string, VisualFields>;
 export type OutfitLocks = Record<string, string>;
+export type AppearanceLocks = Record<string, Partial<Record<VisualLookField, string>>>;
+type AppearanceLockChanges = Record<string, Partial<Record<VisualLookField, string | null>>>;
 export const VISUAL_FIELDS = ['outfit', ...VISUAL_LOOK_FIELDS] as const;
 export interface VisualState { facts: string; changes: VisualChanges; complete?: false }
 
-export function resolveVisualValue(field: keyof VisualFields, current?: VisualFields, fixed?: VisualFields): string {
+export function resolveVisualValue(field: VisualTextField, current?: VisualFields, fixed?: VisualFields): string {
   return current?.[field] ?? fixed?.[field] ?? '';
 }
 
@@ -28,8 +31,13 @@ export function parseVisualState(value: unknown): VisualState | undefined {
     if (!name || !look || typeof look !== 'object' || Array.isArray(look)) { valid = false; continue; }
     const fields: VisualFields = {};
     for (const [key, value] of Object.entries(look)) {
+      if (key === 'wear') {
+        const wear = parseWardrobeWear(value);
+        if (wear) fields.wear = wear;
+        continue;
+      }
       if (!VISUAL_FIELDS.some(field => field === key) || (value !== null && typeof value !== 'string')) { valid = false; continue; }
-      fields[key as keyof VisualFields] = value === null ? null : value.trim();
+      fields[key as VisualTextField] = value === null ? null : value.trim();
     }
     if (Object.keys(fields).length) changes[name] = fields;
   }
@@ -42,11 +50,16 @@ export function archivedOutfits(changes?: VisualChanges): ComicOutfits {
   return Object.fromEntries(Object.entries(changes ?? {}).flatMap(([name, fields]) =>
     fields.outfit !== undefined ? [[name, fields.outfit]] : []));
 }
+
+export function archivedWear(changes?: VisualChanges): ComicWear {
+  return Object.fromEntries(Object.entries(changes ?? {}).flatMap(([name, fields]) =>
+    fields.wear ? [[name, fields.wear]] : []));
+}
 export interface VisualPoint extends VisualState { end: number; hash: string }
 interface VisualBranch {
   basis: string;
   points: VisualPoint[];
-  manual?: { hash: string; end: number; changes: VisualChanges; outfitLocks?: Record<string, string | null> };
+  manual?: { hash: string; end: number; changes: VisualChanges; outfitLocks?: Record<string, string | null>; appearanceLocks?: AppearanceLockChanges };
 }
 interface VisualReceipt { v: 1; branches: Record<string, VisualBranch> }
 
@@ -93,7 +106,13 @@ function branchOf(message: STMessage): VisualBranch | undefined {
 export function mergeVisualChanges(...sources: (VisualChanges | undefined)[]): VisualChanges {
   const merged = Object.create(null) as VisualChanges;
   for (const source of sources) for (const [name, fields] of Object.entries(source ?? {})) {
-    merged[name] = { ...merged[name], ...fields };
+    const previous = merged[name];
+    const next = { ...previous, ...fields };
+    if (previous?.wear || fields.wear) {
+      const priorWear = fields.outfit !== undefined ? matchWardrobeWear(fields.outfit ?? '', previous?.wear) : previous?.wear;
+      next.wear = mergeWardrobeWear(priorWear, fields.wear);
+    }
+    merged[name] = next;
   }
   return merged;
 }
@@ -104,15 +123,18 @@ export function visualPoint(source: string, changes: VisualChanges, facts: strin
 
 /** A sparse image list can still update looks without consuming unchecked prose. */
 export function visualPointsForImages(
-  source: string, tags: string[], images: readonly { sourceLine: number; visualState?: VisualState }[], covered = true,
+  source: string, tags: string[], images: readonly { sourceLine: number; stateSourceLine?: number; visualState?: VisualState }[], covered = true,
+  floorEnd?: VisualState,
 ): VisualPoint[] {
   const lines = source.split(/\r\n|\r|\n/);
   const points = new Map<number, VisualPoint>();
-  for (const image of [...images].sort((a, b) => a.sourceLine - b.sourceLine)) {
+  const stateLine = (image: (typeof images)[number]) => image.stateSourceLine ?? image.sourceLine;
+  const records = floorEnd ? [...images, { sourceLine: lines.length - 1, visualState: floorEnd }] : [...images];
+  for (const image of records.sort((a, b) => stateLine(a) - stateLine(b))) {
     const state = image.visualState;
     covered &&= !!state && state.complete !== false;
     if (!state) continue;
-    const prefix = visualStory(lines.slice(0, image.sourceLine + 1).join('\n'), tags);
+    const prefix = visualStory(lines.slice(0, stateLine(image) + 1).join('\n'), tags);
     if (!prefix) continue;
     const previous = points.get(prefix.length);
     points.set(prefix.length, visualPoint(prefix, mergeVisualChanges(previous?.changes, state.changes), state.facts, covered));
@@ -127,6 +149,7 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
   let basis = EMPTY_BASIS;
   let changes: VisualChanges = {};
   const outfitLocks: OutfitLocks = Object.create(null);
+  const appearanceLocks: AppearanceLocks = Object.create(null);
   let facts = '';
   let pending: string[] = [];
   let legacy = '';
@@ -152,7 +175,7 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
       if (!point || !Number.isInteger(point.end) || point.end > limit) break;
       if (point.end <= end || point.hash !== signature(text.slice(0, point.end)) ||
           !point.changes || typeof point.changes !== 'object') break;
-      const accepted = withoutLockedOutfitChanges(point.changes, outfitLocks);
+      const accepted = withoutLockedVisualChanges(point.changes, outfitLocks, appearanceLocks);
       changes = mergeVisualChanges(changes, accepted);
       for (const name of Object.keys(accepted)) sources[name] = floor;
       if (point.complete !== false) {
@@ -169,7 +192,20 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
         else if (typeof value === 'string') outfitLocks[name] = value;
         sources[name] = floor;
       }
-      for (const [name, outfit] of Object.entries(outfitLocks)) changes[name] = { ...changes[name], outfit };
+      if (options.includeLocks !== false) {
+        for (const [name, values] of Object.entries(manual.appearanceLocks ?? {})) {
+          if (!values || typeof values !== 'object' || Array.isArray(values)) continue;
+          const locks = { ...appearanceLocks[name] };
+          for (const field of VISUAL_LOOK_FIELDS) {
+            const value = values[field];
+            if (value === null) delete locks[field];
+            else if (typeof value === 'string' && value.trim()) locks[field] = value;
+          }
+          if (Object.keys(locks).length) appearanceLocks[name] = locks;
+          else delete appearanceLocks[name];
+          sources[name] = floor;
+        }
+      }
       for (const name of Object.keys(manual.changes)) sources[name] = floor;
     }
     if (options.includePending !== false) {
@@ -181,34 +217,55 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
     }
     if (floor < before) basis = signature(`${basis}|${activeSwipe(message) ?? 0}|${hash}`);
   }
-  return { basis, changes, outfitLocks, facts, pending: tracked ? pending.join('\n\n') : legacy, sources, points: currentPoints };
+  return { basis, changes, outfitLocks, appearanceLocks, facts, pending: tracked ? pending.join('\n\n') : legacy, sources, points: currentPoints };
 }
 
-export function withoutLockedOutfitChanges(changes: VisualChanges, locks: OutfitLocks): VisualChanges {
-  if (!Object.keys(locks).length) return changes;
+export function withoutLockedVisualChanges(changes: VisualChanges, outfitLocks: OutfitLocks, appearanceLocks: AppearanceLocks = {}): VisualChanges {
+  if (!Object.keys(outfitLocks).length && !Object.keys(appearanceLocks).length) return changes;
   return Object.fromEntries(Object.entries(changes).flatMap(([name, fields]) => {
-    if (!Object.hasOwn(locks, name) || fields.outfit === undefined) return [[name, fields]];
-    const { outfit: _, ...rest } = fields;
+    const rest = { ...fields };
+    if (Object.hasOwn(outfitLocks, name)) { delete rest.outfit; delete rest.wear; }
+    if (Object.hasOwn(appearanceLocks, name)) {
+      for (const field of VISUAL_LOOK_FIELDS) if (Object.hasOwn(appearanceLocks[name], field)) delete rest[field];
+    }
     return Object.keys(rest).length ? [[name, rest]] : [];
   }));
 }
 
-export function outfitLockNote(locks: OutfitLocks, includeOutfits: boolean): string {
-  return Object.keys(locks).length
-    ? `【本聊天锁定衣着】${JSON.stringify(includeOutfits ? locks : Object.keys(locks))}。对应人物在公共画面和人物栏均沿用锁定衣着，不报告换装，仍按画格取可见部位。`
-    : '';
+export function isAppearanceFieldLocked(locks: AppearanceLocks, name: string, field: string): boolean {
+  return Object.hasOwn(locks,name) && Object.hasOwn(locks[name],field);
+}
+
+export function visualLockNote(outfits: OutfitLocks, appearance: AppearanceLocks): string {
+  const clothes = Object.keys(outfits).length
+    ? `【本聊天锁定衣着】${JSON.stringify(outfits)}。对应人物沿用锁定衣着，不报告换装，仍按画格取可见部位。` : '';
+  const looks = Object.keys(appearance).length
+    ? `【本聊天锁定外观】${JSON.stringify(appearance)}。只在本人栏按可见部位使用锁定值，禁止写冲突词或上报该字段变化。公共画面栏只写环境、取景与动作。` : '';
+  return [clothes, looks].filter(Boolean).join('\n');
 }
 
 export function visualArchiveNote(archive: { pending: string; facts: string; changes: VisualChanges }): string {
+  const changes = Object.fromEntries(Object.entries(archive.changes).flatMap(([name, { wear, ...fields }]) => {
+    const outfit = fields.outfit;
+    const active = activeWardrobeWear(typeof outfit === 'string' ? matchWardrobeWear(outfit,wear) : wear);
+    const keyedWear = typeof outfit === 'string' ?
+      Object.fromEntries(Object.entries(active).map(([item,state])=>[wardrobeId(item),state])) : active;
+    const summary = {
+      ...fields,
+      ...(outfit ? { outfit:Object.fromEntries(wardrobeParts(outfit).map(item=>[wardrobeId(item),item])) } : {}),
+      ...(Object.keys(keyedWear).length ? { wear:keyedWear } : {}),
+    };
+    return Object.keys(summary).length ? [[name,summary]] : [];
+  }));
   return [archive.facts && `【已确认的前情】${archive.facts}`,
-    Object.keys(archive.changes).length && `【当前造型】${JSON.stringify(archive.changes)}。本段正文明确的造型变化优先，其次沿用当前造型，最后用固定档案。null 表示恢复对应固定值。`,
+    Object.keys(changes).length && `【当前造型】${JSON.stringify(changes)}。outfit 是衣物配置，wear 是当前穿法。沿用未变化的档案，其次用固定档案。`,
     archive.pending && `【尚未记录的较早正文，仅用于续接，无需为其选图】\n${archive.pending}`].filter(Boolean).join('\n');
 }
 
 /** Verify the final prose still owns the analyzed prefix before persisting. */
 export async function saveVisualArchive(
   floor: number, chatId: string, message: STMessage, swipe: number | null, tags: string[], basis: string,
-  points: VisualPoint[], manual?: VisualChanges, outfitLockChanges?: Record<string, string | null>,
+  points: VisualPoint[], manual?: VisualChanges, outfitLockChanges?: Record<string, string | null>, appearanceLockChanges?: AppearanceLockChanges,
 ): Promise<boolean> {
   const context = getContext();
   const live = context?.chat[floor];
@@ -230,9 +287,14 @@ export async function saveVisualArchive(
   const savedManual = existing?.manual &&
     existing.manual.end <= text.length && existing.manual.hash === signature(text.slice(0, existing.manual.end))
     ? existing.manual : undefined;
-  const currentManual = manual || outfitLockChanges ? {
+  const appearanceLocks = { ...savedManual?.appearanceLocks };
+  for (const [name, values] of Object.entries(appearanceLockChanges ?? {})) {
+    Object.defineProperty(appearanceLocks,name,{value:{ ...appearanceLocks[name], ...values },enumerable:true,configurable:true,writable:true});
+  }
+  const currentManual = manual || outfitLockChanges || appearanceLockChanges ? {
     end: text.length, hash: signature(text), changes: mergeVisualChanges(savedManual?.changes, manual),
     outfitLocks: { ...savedManual?.outfitLocks, ...outfitLockChanges },
+    ...(Object.keys(appearanceLocks).length ? { appearanceLocks } : {}),
   } : savedManual;
   const next: VisualReceipt = { v: 1, branches: { ...(receipt(live.extra)?.branches ?? {}),
     [key]: { basis, points: [...retained.values()].sort((a, b) => a.end - b.end), ...(currentManual ? { manual: currentManual } : {}) } } };
