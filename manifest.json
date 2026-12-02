@@ -3,15 +3,15 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.31",
+  "js": "dist/index.js?ver=0.4.32",
   "author": "柏柏",
-  "version": "0.4.31",
+  "version": "0.4.32",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "改善多人同框时紧身衣、丝袜等同类衣物容易串色的问题。",
-    "改善防串词误伤本人衣着、衣着有冲突却只排除瞳色的问题。",
-    "改善三人同框时，部分人物的衣着防串被漏掉的问题。"
+    "改善漫画穿脱和换装的连续性，穿回原衣时能保留款式、材质和配件。",
+    "「当前造型」支持逐项锁定衣着、发型、瞳色等外观。",
+    "图片卡片支持一键重新生成提示词并出图。"
   ]
 }
