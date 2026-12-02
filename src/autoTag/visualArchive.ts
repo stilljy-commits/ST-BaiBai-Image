@@ -5,6 +5,7 @@ import { applyMessageText } from '@/st/messageEdit';
 import { activeWardrobeWear, matchWardrobeWear, mergeWardrobeWear, parseWardrobeWear, wardrobeId, wardrobeParts, type ComicOutfits, type ComicWear, type WardrobeWear } from '@/comic/wardrobe';
 
 export const VISUAL_EXTRA = 'bbiVisualArchive';
+const VISUAL_LOCKS_META = 'bbiVisualLocks';
 export const VISUAL_LOOK_FIELDS = ['hair', 'eyes', 'skin', 'body', 'extra', 'makeup'] as const;
 export type VisualLookField = typeof VISUAL_LOOK_FIELDS[number];
 type VisualTextField = VisualLookField | 'outfit';
@@ -13,6 +14,12 @@ export type VisualChanges = Record<string, VisualFields>;
 export type OutfitLocks = Record<string, string>;
 export type AppearanceLocks = Record<string, Partial<Record<VisualLookField, string>>>;
 type AppearanceLockChanges = Record<string, Partial<Record<VisualLookField, string | null>>>;
+interface LockedOutfit { caption: string; configuration: string; wear: WardrobeWear }
+interface VisualChatLocks {
+  v: 1;
+  outfits?: Record<string, LockedOutfit | null>;
+  appearance?: AppearanceLockChanges;
+}
 export const VISUAL_FIELDS = ['outfit', ...VISUAL_LOOK_FIELDS] as const;
 export interface VisualState { facts: string; changes: VisualChanges; complete?: false }
 
@@ -103,6 +110,13 @@ function branchOf(message: STMessage): VisualBranch | undefined {
     (swipe === null ? undefined : receipt(message.swipe_info?.[swipe]?.extra)?.branches[String(swipe)]);
 }
 
+function chatLocks(chat: STMessage[]): VisualChatLocks | undefined {
+  const context = getContext();
+  if (context?.chat !== chat) return;
+  const saved = context.chatMetadata?.[VISUAL_LOCKS_META] as VisualChatLocks | undefined;
+  return saved?.v === 1 ? saved : undefined;
+}
+
 export function mergeVisualChanges(...sources: (VisualChanges | undefined)[]): VisualChanges {
   const merged = Object.create(null) as VisualChanges;
   for (const source of sources) for (const [name, fields] of Object.entries(source ?? {})) {
@@ -150,6 +164,7 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
   let changes: VisualChanges = {};
   const outfitLocks: OutfitLocks = Object.create(null);
   const appearanceLocks: AppearanceLocks = Object.create(null);
+  const savedLocks = options.includeLocks === false ? undefined : chatLocks(chat);
   let facts = '';
   let pending: string[] = [];
   let legacy = '';
@@ -188,6 +203,7 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
     if (manual && manual.end <= limit && manual.hash === signature(text.slice(0, manual.end))) {
       changes = mergeVisualChanges(changes, manual.changes);
       for (const [name, value] of Object.entries(options.includeLocks === false ? {} : manual.outfitLocks ?? {})) {
+        if (Object.hasOwn(savedLocks?.outfits ?? {}, name)) continue;
         if (value === null) delete outfitLocks[name];
         else if (typeof value === 'string') outfitLocks[name] = value;
         sources[name] = floor;
@@ -197,6 +213,7 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
           if (!values || typeof values !== 'object' || Array.isArray(values)) continue;
           const locks = { ...appearanceLocks[name] };
           for (const field of VISUAL_LOOK_FIELDS) {
+            if (Object.hasOwn(savedLocks?.appearance?.[name] ?? {}, field)) continue;
             const value = values[field];
             if (value === null) delete locks[field];
             else if (typeof value === 'string' && value.trim()) locks[field] = value;
@@ -216,6 +233,23 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
       } else legacy = text.slice(0, limit);
     }
     if (floor < before) basis = signature(`${basis}|${activeSwipe(message) ?? 0}|${hash}`);
+  }
+  // Locks follow the chat, even when the host rewrites or replaces a message.
+  if (savedLocks) changes = Object.assign(Object.create(null), changes);
+  for (const [name, lock] of Object.entries(savedLocks?.outfits ?? {})) {
+    if (!lock || typeof lock.caption !== 'string' || typeof lock.configuration !== 'string') continue;
+    outfitLocks[name] = lock.caption;
+    changes[name] = { ...changes[name], outfit: lock.configuration, wear: parseWardrobeWear(lock.wear) ?? {} };
+  }
+  for (const [name, fields] of Object.entries(savedLocks?.appearance ?? {})) {
+    if (!fields || typeof fields !== 'object') continue;
+    const pins = Object.fromEntries(VISUAL_LOOK_FIELDS.flatMap(field => {
+      const value = fields[field];
+      return typeof value === 'string' && value.trim() ? [[field, value]] : [];
+    }));
+    if (!Object.keys(pins).length) continue;
+    appearanceLocks[name] = { ...appearanceLocks[name], ...pins };
+    changes[name] = { ...changes[name], ...pins };
   }
   return { basis, changes, outfitLocks, appearanceLocks, facts, pending: tracked ? pending.join('\n\n') : legacy, sources, points: currentPoints };
 }
@@ -265,14 +299,14 @@ export function visualArchiveNote(archive: { pending: string; facts: string; cha
 /** Verify the final prose still owns the analyzed prefix before persisting. */
 export async function saveVisualArchive(
   floor: number, chatId: string, message: STMessage, swipe: number | null, tags: string[], basis: string,
-  points: VisualPoint[], manual?: VisualChanges, outfitLockChanges?: Record<string, string | null>, appearanceLockChanges?: AppearanceLockChanges,
+  points: VisualPoint[], manual?: VisualChanges, outfitLockChanges?: Record<string, LockedOutfit | null>, appearanceLockChanges?: AppearanceLockChanges,
 ): Promise<boolean> {
   const context = getContext();
   const live = context?.chat[floor];
   if (!context || !live) return false;
   const key = String(swipe ?? 0);
   const text = visualStory(live.mes, tags);
-  if (!text || readVisualArchive(context.chat, floor, tags).basis !== basis) return false;
+  if (!text || readVisualArchive(context.chat, floor, tags, undefined, { includeLocks: false, includePending: false }).basis !== basis) return false;
   if (points.some(point => point.end > text.length || point.hash !== signature(text.slice(0, point.end)))) return false;
   const existing = branchOf(live);
   const previous = existing?.basis === basis && Array.isArray(existing.points) ? existing.points
@@ -287,20 +321,24 @@ export async function saveVisualArchive(
   const savedManual = existing?.manual &&
     existing.manual.end <= text.length && existing.manual.hash === signature(text.slice(0, existing.manual.end))
     ? existing.manual : undefined;
-  const appearanceLocks = { ...savedManual?.appearanceLocks };
-  for (const [name, values] of Object.entries(appearanceLockChanges ?? {})) {
-    Object.defineProperty(appearanceLocks,name,{value:{ ...appearanceLocks[name], ...values },enumerable:true,configurable:true,writable:true});
-  }
-  const currentManual = manual || outfitLockChanges || appearanceLockChanges ? {
-    end: text.length, hash: signature(text), changes: mergeVisualChanges(savedManual?.changes, manual),
-    outfitLocks: { ...savedManual?.outfitLocks, ...outfitLockChanges },
-    ...(Object.keys(appearanceLocks).length ? { appearanceLocks } : {}),
+  const currentManual = manual ? {
+    ...savedManual, end: text.length, hash: signature(text), changes: mergeVisualChanges(savedManual?.changes, manual),
   } : savedManual;
+  let locksUpdate: VisualChatLocks | undefined;
+  if (outfitLockChanges || appearanceLockChanges) {
+    const previous = chatLocks(context.chat);
+    const appearance = Object.assign(Object.create(null) as AppearanceLockChanges, previous?.appearance);
+    for (const [name, fields] of Object.entries(appearanceLockChanges ?? {})) {
+      appearance[name] = { ...appearance[name], ...fields };
+    }
+    locksUpdate = { v: 1, outfits: { ...previous?.outfits, ...outfitLockChanges }, appearance };
+  }
   const next: VisualReceipt = { v: 1, branches: { ...(receipt(live.extra)?.branches ?? {}),
     [key]: { basis, points: [...retained.values()].sort((a, b) => a.end - b.end), ...(currentManual ? { manual: currentManual } : {}) } } };
   // A streaming reanalysis can race with a later floor. Only the captured floor and swipe own this update.
   const result = await applyMessageText(floor, raw => visualStory(raw, tags) === text ? raw : null,
-    chatId, swipe, message, { key: VISUAL_EXTRA, value: next });
+    chatId, swipe, message, { key: VISUAL_EXTRA, value: next },
+    { chatMetadataUpdate: locksUpdate && { key: VISUAL_LOCKS_META, value: locksUpdate } });
   if (result === 'saved') visualArchiveRevision.value++;
   return result === 'saved';
 }

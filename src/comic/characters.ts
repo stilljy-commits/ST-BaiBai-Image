@@ -7,7 +7,7 @@ import { applyComicCharacterExclusions, type ComicExclusionSubject } from './cha
 import { comicPanelKey } from './sections';
 import { activeWardrobeWear, matchWardrobeWear, mergeWardrobeWear, NORMAL_WEAR, patchWardrobe, renderWardrobeWear, selectWardrobe, type ComicOutfits, type ComicWear, type WardrobeWear } from './wardrobe';
 
-const apparel = /\b(?:coat|jacket|blazer|cardigan|hoodie|sweater|shirt|blouse|vest|uniform|dress|skirt|pants|trousers|shorts|robe|kimono|yukata|suit|apron|scarf|gloves|hat|cap|boots|shoes|socks|stockings|tights|leggings|swimsuit|leotard|bodysuit|armor|armour|cape|costume|clothes|clothing|outfit)\b/i;
+const apparel = /\b(?:coat|jacket|blazer|cardigan|hoodie|sweater|shirt|blouse|vest|uniform|dress|skirt|pants|trousers|jeans|shorts|robe|kimono|yukata|suit|apron|scarf|gloves|hat|cap|boots|shoes|socks|stockings|tights|leggings|swimsuit|leotard|bodysuit|armor|armour|cape|costume|clothes|clothing|outfit)\b/i;
 const cosplay = /\b(?:cosplay(?:ing)?|dressed as)\b/i;
 const parts=(value:string)=>value.split(/[,;\n]/).map(v=>v.trim()).filter(Boolean);
 const key=(value:string)=>value.toLowerCase().replace(/\s+/g,' ').trim();
@@ -73,7 +73,7 @@ export function visibleComicOutfit(outfit:string,tag:string):string {
   return parts(outfit).filter(part=>{
     // Only adjective + a single recognized lower garment, not a named costume
     // or a sentence which may also describe visible clothing or a held object.
-    return !/^(?:(?:white|black|blue|red|green|yellow|pink|purple|brown|grey|gray|gold|golden|silver|navy|beige|sky[- ]blue|light|dark|matte|opaque|sheer|tight|seamless|pleated|long|short|knee[- ]high|over[- ]knee|thigh[- ]high|high[- ]heeled|heeled|leather|silk|cotton|high[- ]waisted|ultra[- ]thin|stretch|yoga)\s+)*(?:boots|shoes|socks|stockings|tights|leggings|pants|trousers|shorts|skirt|high heels|flats)$/i.test(part);
+    return !/^(?:(?:white|black|blue|red|green|yellow|pink|purple|brown|grey|gray|gold|golden|silver|navy|beige|sky[- ]blue|light|dark|matte|opaque|sheer|tight|seamless|pleated|long|short|knee[- ]high|over[- ]knee|thigh[- ]high|high[- ]heeled|heeled|leather|silk|cotton|high[- ]waisted|ultra[- ]thin|stretch|yoga)\s+)*(?:boots|shoes|socks|stockings|tights|leggings|pants|trousers|jeans|shorts|skirt|high heels|flats)$/i.test(part);
   }).join(', ');
 }
 function safeNegative(value:string,positive:string):string {

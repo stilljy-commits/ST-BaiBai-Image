@@ -131,7 +131,7 @@ export async function applyMessageText(
   expectedSwipeId: number | null,
   expectedMessage?: STMessage,
   extraUpdate?: MessageExtraUpdate,
-  options: { refresh?: 'image-slots'; afterSave?: () => void } = {},
+  options: { refresh?: 'image-slots'; afterSave?: () => void; chatMetadataUpdate?: MessageExtraUpdate } = {},
 ): Promise<ApplyMessageResult> {
   const context = getContext();
   if (!context?.saveChat) return 'unavailable';
@@ -150,8 +150,13 @@ export async function applyMessageText(
 
   const textChanged = nextText !== message.mes;
   const extraChanged = !!extraUpdate && !sameExtra(message.extra?.[extraUpdate.key], extraUpdate.value);
+  const metadata = context.chatMetadata;
+  const metadataUpdate = options.chatMetadataUpdate;
+  if (metadataUpdate && !metadata) return 'unavailable';
+  const previousMetadata = metadataUpdate ? metadata[metadataUpdate.key] : undefined;
+  const metadataChanged = !!metadataUpdate && !sameExtra(previousMetadata, metadataUpdate.value);
   const afterSave = () => { try { options.afterSave?.(); } catch (error) { console.warn('[柏宝绘] 正文已保存，自动出图启动失败', error); } };
-  if (!textChanged && !extraChanged) { afterSave(); return 'saved'; }
+  if (!textChanged && !extraChanged && !metadataChanged) { afterSave(); return 'saved'; }
   // Caller hydrates the existing Vue cards. Emitting edit events here would let the host
   // replace .mes_text again, destroying those anchors and moving the reader's viewport.
   const patchSlots = options.refresh === 'image-slots' && sameImageSlotLayout(currentText, nextText);
@@ -167,6 +172,10 @@ export async function applyMessageText(
     else nextExtra[extraUpdate.key] = extraUpdate.value;
     message.extra = nextExtra;
   }
+  if (metadataChanged) {
+    if (metadataUpdate.value === undefined) delete metadata[metadataUpdate.key];
+    else metadata[metadataUpdate.key] = metadataUpdate.value;
+  }
 
   try {
     await context.saveChat();
@@ -175,6 +184,10 @@ export async function applyMessageText(
     message.extra = previousExtra;
     if (swipeId !== null && message.swipes && swipeId >= 0 && swipeId < message.swipes.length) {
       message.swipes[swipeId] = previousSwipeText ?? previousText;
+    }
+    if (metadataChanged && metadata[metadataUpdate.key] === metadataUpdate.value) {
+      if (previousMetadata === undefined) delete metadata[metadataUpdate.key];
+      else metadata[metadataUpdate.key] = previousMetadata;
     }
     throw error;
   }

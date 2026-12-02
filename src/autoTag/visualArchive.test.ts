@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { parseVisualState, readVisualArchive, resolveVisualValue, visualLockNote, visualPoint, visualStory, VISUAL_EXTRA } from './visualArchive';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseVisualState, readVisualArchive, resolveVisualValue, saveVisualArchive, visualLockNote, visualPoint, visualStory, VISUAL_EXTRA } from './visualArchive';
 import type { STMessage } from '@/st/context';
 
 const story = (mes: string): STMessage => ({ name: 'AI', is_user: false, is_system: false, mes });
@@ -10,6 +10,8 @@ function saved(chat: STMessage[], floor: number, prefix: string, changes = {}) {
     [message.swipe_id ?? 0]: { basis, points: [visualPoint(visualStory(prefix, []), changes, '场景在车站')] },
   } } };
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('current look across AI floors', () => {
   it('opens with the current value or the fixed fallback, including an explicit empty outfit', () => {
@@ -117,5 +119,40 @@ describe('current look across AI floors', () => {
     const archive = readVisualArchive(chat, 2, []);
     expect(archive.changes).toEqual({});
     expect(archive.pending).toBe('她换成绿外套。\n\n她走进站台。');
+  });
+
+  it('keeps only the latest user choice per field when a chat is reopened and the old locks still exist', async () => {
+    const name = '小满';
+    const chat = [story('她穿黑裤走过车站。'), story('她在椅子旁停下。')];
+    saved(chat, 0, chat[0].mes, { [name]: { outfit: 'black trousers' } });
+    const old = (chat[0].extra as any)[VISUAL_EXTRA].branches[0];
+    old.manual = { ...old.points[0], changes: {}, outfitLocks: { [name]: 'black trousers' },
+      appearanceLocks: { [name]: { hair: 'black hair', eyes: 'blue eyes' } } };
+    let disk: Record<string, unknown> = {};
+    const ctx = { chat, chatMetadata: {}, getCurrentChatId: () => 'A',
+      saveChat: async () => { disk = structuredClone(ctx.chatMetadata); } };
+    vi.stubGlobal('window', { SillyTavern: { getContext: () => ctx } });
+    vi.stubGlobal('document', { querySelector: () => null });
+    const basis = readVisualArchive(chat, 1, []).basis;
+    const pin = { caption: 'blue linen trousers rolled at the cuffs', configuration: 'blue linen trousers',
+      wear: { 'blue linen trousers': { fit: 'rolled at the cuffs' } } };
+    expect(await saveVisualArchive(1, 'A', chat[1], null, [], basis, [], undefined, { [name]: pin }, { [name]: { hair: 'brown hair' } })).toBe(true);
+    ctx.chat = structuredClone(chat);
+    ctx.chatMetadata = disk;
+    ctx.chat[1].mes = '她沿着街道向前走。';
+    delete ctx.chat[1].extra;
+    expect(readVisualArchive(ctx.chat, 2, [])).toMatchObject({
+      outfitLocks: { [name]: pin.caption }, appearanceLocks: { [name]: { hair: 'brown hair', eyes: 'blue eyes' } },
+      changes: { [name]: { outfit: pin.configuration, wear: pin.wear, hair: 'brown hair' } },
+    });
+    expect(readVisualArchive(ctx.chat, 2, [], undefined, { includeLocks: false }).outfitLocks).toEqual({});
+    expect(await saveVisualArchive(1, 'A', ctx.chat[1], null, [], basis, [], { [name]: { outfit: pin.configuration, wear: pin.wear } },
+      { [name]: null }, { [name]: { hair: null } })).toBe(true);
+    expect(readVisualArchive(ctx.chat, 2, [])).toMatchObject({
+      outfitLocks: {}, appearanceLocks: { [name]: { eyes: 'blue eyes' } }, changes: { [name]: { outfit: pin.configuration } },
+    });
+    expect(readVisualArchive(ctx.chat, 2, []).appearanceLocks[name].hair).toBeUndefined();
+    expect(readVisualArchive([story('另一个聊天。')], 1, []).outfitLocks).toEqual({});
+    expect(Object.keys(readVisualArchive(ctx.chat, 2, []).outfitLocks)).toEqual([]);
   });
 });

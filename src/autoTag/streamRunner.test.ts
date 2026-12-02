@@ -513,21 +513,29 @@ describe('source ordered costume completion before NAI',()=>{
 });
 it.each(['standard','simple','fast'] as const)('uses an actual saved outfit lock in %s streaming',async mode=>{
   useComicChannel();settings.nai.comicAnalysisMode=mode;settings.autoTag.streamAnalysisBatchSize=1;
-  const previous=ai('小雪穿红色灯芯绒外套站在门口。');
+  const previous=ai('小雪穿黑色牛仔裤站在门口。');
   h.ctx.chat.push(previous);
-  const basis=readVisualArchive(h.ctx.chat,1,[]).basis, pinned='red corduroy jacket';
-  expect(await saveVisualArchive(1,'A',previous,null,[],basis,[],undefined,{小雪:pinned})).toBe(true);
+  const basis=readVisualArchive(h.ctx.chat,1,[]).basis, pinned='blue corduroy trousers';
+  await saveVisualArchive(1,'A',previous,null,[],basis,[],{小雪:{outfit:'black jeans'}});
+  expect(await saveVisualArchive(1,'A',previous,null,[],basis,[],{小雪:{outfit:pinned}},
+    {小雪:{caption:pinned,configuration:pinned,wear:{}}})).toBe(true);
+  expect(readVisualArchive(h.ctx.chat,2,[]).outfitLocks.小雪).toBe(pinned);
+  // The host or another extension can replace a floor's message-level extras.
+  previous.extra={};
   h.ctx.chat.push({name:'User',is_user:true,is_system:false,mes:'继续'});
+  const advanced=readVisualArchive(h.ctx.chat,3,[],undefined,{includePending:false});
+  expect(advanced.outfitLocks.小雪).toBe(pinned);
+  expect(advanced.changes.小雪.outfit).toBe(pinned);
   const target='小雪走过车站。\n[img: 车站全身]';
   beginStreamSession('A');feedStreamText(target);await flush();
   const task=h.analyses[0], panel='This is the main panel.';
   expect(task.m[0].note).toContain('本聊天锁定衣着');
   expect(task.m[0].note).toContain(pinned);
   task.o.validate(JSON.stringify({changes:[],images:[nativePage('M1',{
-    tag:panel+' Full body.',characters:[{name:'小雪',panel,tag:'girl, full body, green jacket',wardrobe:'green jacket'}],
+    tag:panel+' Full body.',characters:[{name:'小雪',panel,tag:'girl, full body, black jeans',wardrobe:'black jeans'}],
   })]}));task.resolve();await flush();
   expect(h.images[0].input.characters[0].tag).toContain(pinned);
-  expect(h.images[0].input.characters[0].tag).not.toContain('green jacket');
+  expect(h.images[0].input.characters[0].tag).not.toContain('black jeans');
 });
 
 it.each(['standard','simple','fast'] as const)('sends a saved appearance lock through %s without clobbering other people or traits',async mode=>{
@@ -537,6 +545,9 @@ it.each(['standard','simple','fast'] as const)('sends a saved appearance lock th
   const basis=readVisualArchive(h.ctx.chat,1,[]).basis;
   expect(await saveVisualArchive(1,'A',previous,null,[],basis,[],undefined,undefined,
     {小雪:{hair:'long black hair',eyes:'amber eyes',extra:'frameless glasses'}})).toBe(true);
+  // Reopening the chat reloads its persisted settings and may replace the message object.
+  h.ctx.chatMetadata=JSON.parse(JSON.stringify(h.ctx.chatMetadata));
+  h.ctx.chat[1]={...previous,extra:{}};
   beginStreamSession('A');feedStreamText('小雪和同伴并肩挥手去车站。\n[img: 车站并肩挥手]');await flush();
   const task=h.analyses[0],panel='This is the main panel.';
   expect(task.m[0].note).toContain('【本聊天锁定外观】{"小雪":{"hair":"long black hair","eyes":"amber eyes","extra":"frameless glasses"}}');

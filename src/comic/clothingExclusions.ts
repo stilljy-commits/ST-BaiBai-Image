@@ -12,7 +12,7 @@ function distinctCut(first:string,second:string):boolean {
 function garment(value:string){
   // Only standalone visual tags: no sentences, weights, negations or compound outfits.
   if(/[.:#!()[\]{}]/.test(value)||/\b(?:and|without|no|not|holding|standing|sitting|pulling|putting|taking|removing|gripping|wearing|looking|wears|with|in|over|her|his|their)\b/.test(value))return;
-  const match=value.match(/\b(coat|jacket|blazer|shirt|blouse|sweater|dress|skirt|pants|trousers|boots|shoes|gloves|hat|cap|cardigan|hoodie|vest|uniform|shorts|robe|kimono|yukata|suit|apron|scarf|socks|stockings|tights|leggings|swimsuit|leotard|bodysuit|armor|armour|cape|heels|flats|corset|necktie|bowtie|bow tie|brooch|hair ribbon|hair bow)$/);
+  const match=value.match(/\b(coat|jacket|blazer|shirt|blouse|sweater|dress|skirt|pants|trousers|jeans|boots|shoes|gloves|hat|cap|cardigan|hoodie|vest|uniform|shorts|robe|kimono|yukata|suit|apron|scarf|socks|stockings|tights|leggings|swimsuit|leotard|bodysuit|armor|armour|cape|heels|flats|corset|necktie|bowtie|bow tie|brooch|hair ribbon|hair bow)$/);
   if(!match)return;
   const kind=match[1],colors=[...value.matchAll(colorWords)].map(m=>hue(m[0]));
   return {kind,colors,shape:key(value.replace(colorWords,' '))};

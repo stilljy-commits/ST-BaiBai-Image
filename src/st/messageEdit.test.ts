@@ -30,6 +30,21 @@ describe('safe message editing', () => {
     await applyMessageText(0,text=>text,'A',null,message,{key:'chars',value:{ops:['appearance']}});
     expect(saveChat).toHaveBeenCalledOnce();
   });
+  it('commits chat-wide metadata with a message edit, and rolls both back on save failure', async () => {
+    const previousExtra = { external: true };
+    const message = { mes: '正文', extra: previousExtra, name: 'Char', is_user: false, is_system: false };
+    const metadata = { locks: { actor: 'old outfit' }, other: true };
+    const saveChat = vi.fn(async () => {
+      expect(metadata.locks.actor).toBe('new outfit');
+      expect(message.extra).toEqual({ external: true, visual: 'new outfit' });
+      throw new Error('disk unavailable');
+    });
+    installContext({ chat: [message], chatMetadata: metadata, getCurrentChatId: () => 'A', saveChat });
+    await expect(applyMessageText(0, text => text, 'A', null, message, { key: 'visual', value: 'new outfit' },
+      { chatMetadataUpdate: { key: 'locks', value: { actor: 'new outfit' } } })).rejects.toThrow('disk unavailable');
+    expect(metadata).toEqual({ locks: { actor: 'old outfit' }, other: true });
+    expect(message.extra).toBe(previousExtra);
+  });
   it('patches late tags in the same slot and leaves the reader DOM and editor intact', async () => {
     const oldTag = tag({tag:'',slotId:'slot-a',pending:'门口',size:'portrait'});
     const newTag = tag({tag:'doorway',slotId:'slot-a',size:'portrait'});

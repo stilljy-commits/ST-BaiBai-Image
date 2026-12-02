@@ -191,8 +191,13 @@ async function confirmVisual() {
     return Object.keys(delta).length?[[item,delta]]:[];
   }));
   if(Object.keys(wearChanges).length)changed.wear=wearChanges;
-  const lockValue=edit.locks.has('outfit') ? edit.originalLocks.outfit??renderWardrobeWear(currentOutfit,nextWear) : undefined;
-  const lockChanged = lockValue !== edit.originalLocks.outfit;
+  const outfitWasLocked = edit.originalLocks.outfit !== undefined;
+  const outfitIsLocked = edit.locks.has('outfit');
+  const lockChanged = outfitWasLocked !== outfitIsLocked;
+  if (outfitWasLocked && !outfitIsLocked && changed.outfit === undefined) {
+    changed.outfit = currentOutfit;
+    changed.wear = { ...nextWear, ...changed.wear };
+  }
   const lookLocks: Partial<Record<VisualLookField,string|null>> = {};
   for (const field of VISUAL_LOOK_FIELDS) {
     const value = edit.locks.has(field) ? edit.fields[field].trim() : undefined;
@@ -204,7 +209,9 @@ async function confirmVisual() {
     const basis = readVisualArchive(context.chat, floor, tags).basis;
     const swipe = Array.isArray(message.swipes) ? message.swipe_id ?? 0 : null;
     const fields = Object.keys(changed).length ? { [edit.name]: changed } : undefined;
-    const locks = lockChanged ? { [edit.name]: lockValue ?? null } : undefined;
+    const locks = lockChanged ? { [edit.name]: outfitIsLocked
+      ? { caption: renderWardrobeWear(currentOutfit, nextWear), configuration: currentOutfit, wear: nextWear }
+      : null } : undefined;
     const appearanceLocks = Object.keys(lookLocks).length ? { [edit.name]: lookLocks } : undefined;
     if (await saveVisualArchive(floor, edit.chatId, message, swipe, tags, basis, [], fields, locks, appearanceLocks)) visualDraft.value = null;
     else toastr.warning('正文已变化，请重新打开当前造型再保存。', '柏宝绘');
@@ -505,7 +512,7 @@ function sourceLabel(entry: CharTagEntry): string {
       <ModalMask :open="!!visualDraft" @close="visualDraft = null">
         <div v-if="visualDraft" class="bbi-modal bbi-char-modal" role="dialog" aria-modal="true" aria-label="编辑当前造型">
           <h3>{{ visualDraft.name }}的当前造型</h3>
-          <p class="bbi-field-hint">锁定的项目优先用于三种漫画模式。衣着锁定时会记住所选的穿法。点保存后生效。</p>
+          <p class="bbi-field-hint">点保存后，锁定会在本聊天中一直生效，直到你解锁。三种漫画模式都会使用锁定的造型。</p>
           <p v-if="outfitLocked && visualDraft.originalLocks.outfit !== undefined" class="bbi-field-hint">锁定时出图用 {{ visualDraft.originalLocks.outfit || '无衣着' }}</p>
           <p v-if="visualDraft.fixedRaw" class="bbi-field-hint">固定档案整串提示词 · {{ visualDraft.fixedRaw }}</p>
           <div v-for="field in visualFields" :key="field" class="bbi-num-row bbi-visual-field">
