@@ -59,14 +59,14 @@ function applyInteractions(characters: ImageCharacterPrompt[], interactions: Ima
   }
 }
 
-function checkedVisualState(state: VisualState, outfits: ComicOutfits, entries: readonly CharTagEntry[], locks: OutfitLocks, appearanceLocks: AppearanceLocks): VisualState {
+export function checkedVisualState(state: VisualState, outfits: ComicOutfits, entries: readonly CharTagEntry[], locks: OutfitLocks, appearanceLocks: AppearanceLocks): VisualState {
   const changes = withoutLockedVisualChanges(state.changes, locks, appearanceLocks);
   let complete = state.complete !== false;
   const checked = Object.fromEntries(Object.entries(changes).flatMap(([name, { wear, ...fields }]) => {
     const entry = entries.find(item => item.name === name);
     const fallback = entry && comicFixedFields(entry).outfit;
-    const configured = fields.outfit === undefined ? outfits[name] : fields.outfit;
-    const valid = matchWardrobeWear(configured ?? fallback ?? '', wear);
+    const configured = Object.hasOwn(locks,name) ? locks[name] : fields.outfit === undefined ? outfits[name] : fields.outfit;
+    const valid = matchWardrobeWear(configured ?? fallback ?? '', wear,true);
     if(Object.keys(valid).length!==Object.keys(wear??{}).length)complete=false;
     return Object.keys(valid).length ? [[name, { ...fields, wear: valid }]] :
       Object.keys(fields).length ? [[name, fields]] : [];

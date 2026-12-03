@@ -37,7 +37,7 @@ function without(tag:string,values:string[]):string {
 export function applyComicOutfitLock(character:ImageCharacterPrompt,locks:OutfitLocks):ImageCharacterPrompt {
   if(!Object.hasOwn(locks,character.name))return character;
   const pinned=locks[character.name];
-  const {outfit,wardrobe,wardrobePatch,wear:_,tag,...rest}=character;
+  const {outfit,wardrobe,wardrobePatch,tag,...rest}=character;
   const removed=without(tag,[outfit??'',wardrobe??'',...Object.values(wardrobePatch??{}).filter(value=>typeof value==='string')]);
   const visual=head(removed);
   const own=parts(pinned).map(garmentKey);
@@ -172,10 +172,10 @@ export function finalizeComicCharacters(characters:readonly ImageCharacterPrompt
     const selected=outfitView!==undefined&&effective!==undefined?selectWardrobe(effective,outfitView):undefined;
     const outfitLocked=Object.hasOwn(locks,character.name);
     let currentWear: WardrobeWear | undefined;
-    if(context.wear && effective!==undefined && !outfitLocked){
+    if(context.wear && effective!==undefined){
       const prior=Object.hasOwn(wear,character.name)?wear[character.name]:undefined;
       const matched=matchWardrobeWear(effective,prior);
-      const delta=matchWardrobeWear(effective,change);
+      const delta=matchWardrobeWear(effective,change,true);
       for(const item of Object.keys(activeWardrobeWear(prior))){
         if(!Object.hasOwn(matched,item))delta[item]=NORMAL_WEAR;
       }

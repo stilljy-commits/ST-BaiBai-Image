@@ -142,7 +142,7 @@ describe('current look across AI floors', () => {
     ctx.chat[1].mes = '她沿着街道向前走。';
     delete ctx.chat[1].extra;
     expect(readVisualArchive(ctx.chat, 2, [])).toMatchObject({
-      outfitLocks: { [name]: pin.caption }, appearanceLocks: { [name]: { hair: 'brown hair', eyes: 'blue eyes' } },
+      outfitLocks: { [name]: pin.configuration }, appearanceLocks: { [name]: { hair: 'brown hair', eyes: 'blue eyes' } },
       changes: { [name]: { outfit: pin.configuration, wear: pin.wear, hair: 'brown hair' } },
     });
     expect(readVisualArchive(ctx.chat, 2, [], undefined, { includeLocks: false }).outfitLocks).toEqual({});

@@ -518,7 +518,7 @@ it.each(['standard','simple','fast'] as const)('uses an actual saved outfit lock
   const basis=readVisualArchive(h.ctx.chat,1,[]).basis, pinned='blue corduroy trousers';
   await saveVisualArchive(1,'A',previous,null,[],basis,[],{小雪:{outfit:'black jeans'}});
   expect(await saveVisualArchive(1,'A',previous,null,[],basis,[],{小雪:{outfit:pinned}},
-    {小雪:{caption:pinned,configuration:pinned,wear:{}}})).toBe(true);
+    {小雪:{configuration:pinned,wear:{}}})).toBe(true);
   expect(readVisualArchive(h.ctx.chat,2,[]).outfitLocks.小雪).toBe(pinned);
   // The host or another extension can replace a floor's message-level extras.
   previous.extra={};
@@ -563,6 +563,90 @@ it.each(['standard','simple','fast'] as const)('sends a saved appearance lock th
   expect(locked.tag).toMatch(/waving, smiling, red coat, tan skin, long black hair, amber eyes, frameless glasses/);
   expect(locked.tag).not.toMatch(/short blonde hair|green eyes|sunglasses/);
   expect(unlocked.tag).toMatch(/short blonde hair, green eyes, sunglasses, gray coat/);
+});
+
+it.each(['standard','simple','fast'] as const)('saves and renders a changed wear state on locked clothing in %s',async mode=>{
+  useComicChannel();settings.nai.comicAnalysisMode=mode;settings.autoTag.streamAnalysisBatchSize=1;
+  const coat='red wool coat with brass buttons', outfit=coat+', white turtleneck';
+  const previous=ai('小雪穿红外套站在门口。');
+  h.ctx.chat.push(previous);
+  await saveVisualArchive(1,'A',previous,null,[],readVisualArchive(h.ctx.chat,1,[]).basis,[],
+    {小雪:{outfit}},{小雪:{configuration:outfit,wear:{}}});
+  h.ctx.chat.push({name:'User',is_user:true,is_system:false,mes:'继续'});
+  const text='小雪把红外套半脱到肩下。\n[img: 小雪半脱外套]';
+  beginStreamSession('A');feedStreamText(text);await flush();
+  h.ctx.chat.push(ai(text));await reconcileStreamFloor(3,'A');await flush();
+  const task=h.analyses[0],panel='This is the main panel.';
+  expect(task.m[0].note).toContain(wardrobeId(coat));
+  task.o.validate(JSON.stringify({changes:[],images:[nativePage('M1',{
+    tag:panel+' Full body.',characters:[{name:'小雪',panel,tag:'girl, full body, black jacket',
+      wardrobe:'black jacket',wear:{coat:{fit:'half off her shoulders'}}}],
+  })]}));task.resolve();await flush();
+  expect(h.analyses).toHaveLength(1);
+  expect(h.images[0].input.characters[0].tag).toContain(coat+' half off her shoulders');
+  expect(h.images[0].input.characters[0].tag).not.toContain('black jacket');
+  expect(readVisualArchive(h.ctx.chat,4,[]).changes.小雪).toMatchObject({outfit,wear:{[coat]:{fit:'half off her shoulders'}}});
+});
+
+it.each([1,3])('checks an unillustrated change after the last marker with at most one extra call, batch size %i',async size=>{
+  useComicChannel();settings.autoTag.streamAnalysisBatchSize=size;
+  const coat='red wool coat with brass buttons', panel='This is the main panel.';
+  const text='小雪穿红外套走到门口。\n[img: 小雪站在门口]\n\n小雪解开外套扣子。';
+  beginStreamSession('A');feedStreamText(text);await flush();
+  expect(h.analyses).toHaveLength(size===1?1:0);
+  finishStreamInput();await attachStory(text);
+  const task=h.analyses[0];
+  const tail={complete:true,facts:'小雪在门口解扣',changes:{小雪:{wear:{[wardrobeId(coat)]:{fit:'unbuttoned'}}}}};
+  if(size===3)expect(task.m[0].note).toContain('小雪解开外套扣子。');
+  else expect(task.m[0].note).not.toContain('小雪解开外套扣子。');
+  task.o.validate(JSON.stringify({changes:[],images:[nativePage('M1',{
+    tag:panel+' Full body.',characters:[{name:'小雪',panel,tag:'girl, full body',wardrobe:coat}],
+    visualState:{complete:true,facts:'小雪站在门口',changes:{}},
+  })],...(size===3?{visualState:tail}:{})}));task.resolve();await flush();await flush();
+  expect(h.analyses).toHaveLength(size===1?2:1);
+  expect(h.images).toHaveLength(1);
+  expect(h.images[0].input.characters[0].tag).toContain(coat);
+  expect(h.images[0].input.characters[0].tag).not.toContain('unbuttoned');
+  if(size===1){
+    const follow=h.analyses[1];
+    expect(follow.o.source).toContain('末段穿搭状态');
+    expect(follow.m.at(-1).content).toContain('小雪解开外套扣子。');
+    expect(follow.m.at(-1).content).toContain(wardrobeId(coat));
+    expect(follow.m.reduce((total:number,message:{content:string})=>total+message.content.length,0)).toBeLessThan(800);
+    follow.o.validate(JSON.stringify({images:[],changes:[],visualState:tail}));follow.resolve();await flush();await flush();
+  }
+  expect(readVisualArchive(h.ctx.chat,2,[]).changes.小雪).toMatchObject({outfit:coat,wear:{[coat]:{fit:'unbuttoned'}}});
+});
+
+it('does not send a wardrobe request for a non-story footer after the last marker',async()=>{
+  useComicChannel();settings.autoTag.streamAnalysisBatchSize=1;
+  const text='小雪在门口放下书。\n[img: 小雪放下书]\n\n<summary>本轮总结：下轮可能有换装。</summary>';
+  beginStreamSession('A');feedStreamText(text);await flush();await attachStory(text);
+  const task=h.analyses[0];
+  task.o.validate(JSON.stringify({images:[nativePage('M1')],changes:[]}));task.resolve();await flush();await flush();
+  expect(h.analyses).toHaveLength(1);
+  expect(h.images).toHaveLength(1);
+});
+
+it('checks only new text when an illustrated floor continues without another image marker',async()=>{
+  useComicChannel();
+  const coat='red wool coat with brass buttons';
+  const slot=serializeImageTag({slotId:'previous',tag:'station',nl:'',negative:'',characters:[],size:'portrait'});
+  const earlier='小雪穿红外套来到车站。';
+  h.ctx.chat.push(ai(earlier+'\n'+slot));
+  const previous=h.ctx.chat[1];
+  await saveVisualArchive(1,'A',previous,null,[],readVisualArchive(h.ctx.chat,1,[]).basis,[],{小雪:{outfit:coat}});
+  beginStreamSession('A','continue');
+  previous.mes+='\n\n小雪把外套脱下。';
+  expect(await reconcileStreamFloor(1,'A')).toBe(true);await flush();await flush();
+  expect(h.analyses).toHaveLength(1);
+  const task=h.analyses[0];
+  expect(task.o.source).toContain('末段穿搭状态');
+  task.o.validate(JSON.stringify({images:[],changes:[],visualState:{complete:true,facts:'小雪脱下外套',changes:{小雪:{wear:{coat:{off:true}}}}}}));
+  task.resolve();await flush();await flush();
+  expect(readVisualArchive(h.ctx.chat,2,[]).changes.小雪).toMatchObject({outfit:coat,wear:{[coat]:{off:true}}});
+  expect(h.images).toHaveLength(0);
+  expect(parseImageTags(h.ctx.chat[1].mes)).toEqual([slot]);
 });
 
 describe('fast visual archive integrated with native comic plans',()=>{
@@ -666,12 +750,15 @@ describe('fast visual archive integrated with native comic plans',()=>{
   const archive=readVisualArchive(h.ctx.chat,2,[]);
   expect(archive.changes).toEqual({小雪:{hair:'ponytail',makeup:'light makeup',outfit:'yellow raincoat'}});
   expect(archive.pending).toBe('她在门口收起银发夹。');
+  const tail=h.analyses.find(item=>item.o.source?.includes('末段穿搭状态'));
+  tail.o.validate(JSON.stringify({images:[],changes:[],visualState:{complete:true,facts:'没有穿搭变化',changes:{}}}));
+  tail.resolve();await flush();
   beginStreamSession('A');
   h.ctx.chat.push(ai('这一楼只写别人在月台等车。'));
   expect(await reconcileStreamFloor(2,'A')).toBe(false);
   h.ctx.chat.push({name:'User',is_user:true,is_system:false,mes:'继续',send_date:'user2'});
   beginStreamSession('A');feedStreamText('小雪走到月台。\n[img: 女主在月台]');await flush();
-  const request=h.analyses[1].m[0];
+  const request=h.analyses.find(item=>item.m[0]?.note?.includes('女主在月台')).m[0];
   expect(request.note).toContain('yellow raincoat');
   expect(request.note).toContain('ponytail');
   expect(request.note).not.toContain('她在门口收起银发夹。');

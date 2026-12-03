@@ -2,6 +2,7 @@ import { shallowRef } from 'vue';
 import { cleanTargetText, maskStreamStorySource } from './clean';
 import { getContext, isAiStoryMessage, type STMessage } from '@/st/context';
 import { applyMessageText } from '@/st/messageEdit';
+import type { CharTagEntry } from '@/state/charTags';
 import { activeWardrobeWear, matchWardrobeWear, mergeWardrobeWear, parseWardrobeWear, wardrobeId, wardrobeParts, type ComicOutfits, type ComicWear, type WardrobeWear } from '@/comic/wardrobe';
 
 export const VISUAL_EXTRA = 'bbiVisualArchive';
@@ -14,7 +15,7 @@ export type VisualChanges = Record<string, VisualFields>;
 export type OutfitLocks = Record<string, string>;
 export type AppearanceLocks = Record<string, Partial<Record<VisualLookField, string>>>;
 type AppearanceLockChanges = Record<string, Partial<Record<VisualLookField, string | null>>>;
-interface LockedOutfit { caption: string; configuration: string; wear: WardrobeWear }
+interface LockedOutfit { configuration: string; wear: WardrobeWear }
 interface VisualChatLocks {
   v: 1;
   outfits?: Record<string, LockedOutfit | null>;
@@ -61,6 +62,21 @@ export function archivedOutfits(changes?: VisualChanges): ComicOutfits {
 export function archivedWear(changes?: VisualChanges): ComicWear {
   return Object.fromEntries(Object.entries(changes ?? {}).flatMap(([name, fields]) =>
     fields.wear ? [[name, fields.wear]] : []));
+}
+
+/** Standard and simple analysis only add wardrobe data to their existing prompts. */
+export function wardrobeChanges(changes?: VisualChanges): VisualChanges {
+  return Object.fromEntries(Object.entries(changes ?? {}).flatMap(([name, { outfit, wear }]) =>
+    outfit !== undefined || wear ? [[name, { ...(outfit !== undefined ? { outfit } : {}), ...(wear ? { wear } : {}) }]] : []));
+}
+
+export function wardrobeReferences(changes: VisualChanges, entries: readonly CharTagEntry[], text: string): VisualChanges {
+  const known = wardrobeChanges(changes);
+  const fixed = Object.fromEntries(entries.filter(entry => entry.fields.outfit).map(entry => [entry.name, entry.fields.outfit]));
+  const names = [...new Set([...Object.keys(known), ...Object.keys(fixed)])];
+  const mentioned = names.filter(name => text.includes(name));
+  const selected = mentioned.length || names.length !== 1 ? mentioned : names;
+  return Object.fromEntries(selected.map(name => [name, { ...known[name], outfit: known[name]?.outfit ?? fixed[name] }]));
 }
 export interface VisualPoint extends VisualState { end: number; hash: string }
 interface VisualBranch {
@@ -237,9 +253,12 @@ export function readVisualArchive(chat: STMessage[], before: number, tags: strin
   // Locks follow the chat, even when the host rewrites or replaces a message.
   if (savedLocks) changes = Object.assign(Object.create(null), changes);
   for (const [name, lock] of Object.entries(savedLocks?.outfits ?? {})) {
-    if (!lock || typeof lock.caption !== 'string' || typeof lock.configuration !== 'string') continue;
-    outfitLocks[name] = lock.caption;
-    changes[name] = { ...changes[name], outfit: lock.configuration, wear: parseWardrobeWear(lock.wear) ?? {} };
+    if (!lock || typeof lock.configuration !== 'string') continue;
+    outfitLocks[name] = lock.configuration;
+    changes[name] = { ...changes[name], outfit: lock.configuration, wear: mergeWardrobeWear(
+      matchWardrobeWear(lock.configuration, parseWardrobeWear(lock.wear)),
+      matchWardrobeWear(lock.configuration, changes[name]?.wear),
+    ) };
   }
   for (const [name, fields] of Object.entries(savedLocks?.appearance ?? {})) {
     if (!fields || typeof fields !== 'object') continue;
@@ -258,7 +277,7 @@ export function withoutLockedVisualChanges(changes: VisualChanges, outfitLocks: 
   if (!Object.keys(outfitLocks).length && !Object.keys(appearanceLocks).length) return changes;
   return Object.fromEntries(Object.entries(changes).flatMap(([name, fields]) => {
     const rest = { ...fields };
-    if (Object.hasOwn(outfitLocks, name)) { delete rest.outfit; delete rest.wear; }
+    if (Object.hasOwn(outfitLocks, name)) delete rest.outfit;
     if (Object.hasOwn(appearanceLocks, name)) {
       for (const field of VISUAL_LOOK_FIELDS) if (Object.hasOwn(appearanceLocks[name], field)) delete rest[field];
     }
@@ -272,7 +291,7 @@ export function isAppearanceFieldLocked(locks: AppearanceLocks, name: string, fi
 
 export function visualLockNote(outfits: OutfitLocks, appearance: AppearanceLocks): string {
   const clothes = Object.keys(outfits).length
-    ? `【本聊天锁定衣着】${JSON.stringify(outfits)}。对应人物沿用锁定衣着，不报告换装，仍按画格取可见部位。` : '';
+    ? `【本聊天锁定衣着】${JSON.stringify(outfits)}。固定衣物款式；穿脱、穿法和破损仍按正文报告 wear。按画格取可见部位。` : '';
   const looks = Object.keys(appearance).length
     ? `【本聊天锁定外观】${JSON.stringify(appearance)}。只在本人栏按可见部位使用锁定值，禁止写冲突词或上报该字段变化。公共画面栏只写环境、取景与动作。` : '';
   return [clothes, looks].filter(Boolean).join('\n');

@@ -1,7 +1,7 @@
 import { startMarkedFloorGeneration } from '@/floor/generateSlot';
 import { slotKey } from '@/floor/genState';
 import { awaitTagPlan, runTagPlan } from '@/floor/tagPlanState';
-import { archivedOutfits, archivedWear, isAppearanceFieldLocked, readVisualArchive, saveVisualArchive, visualArchiveNote, visualLockNote, visualPointsForImages, visualStory, withoutLockedVisualChanges } from '@/autoTag/visualArchive';
+import { archivedOutfits, archivedWear, isAppearanceFieldLocked, readVisualArchive, saveVisualArchive, visualArchiveNote, visualLockNote, visualPointsForImages, visualStory, wardrobeChanges, wardrobeReferences } from '@/autoTag/visualArchive';
 import { cancelStreamSlot } from '@/autoTag/streamState';
 import { finalizeComicPlan } from '@/comic/plan';
 import { comicReasoningKey, comicReasoningOverride } from '@/api/comicReasoning';
@@ -301,13 +301,13 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       ? readVisualArchive(context.chat, floor, tags, slotMatch ? visualStory(rawSource.slice(0, slotMatch.index), tags).length : undefined,
         { includeLocks: useLocks, includePending: false })
       : undefined;
-    const archive = fast ? visual : undefined;
+    const archive = visual;
     const activeLocks = slot?.card && renderProfile.mode !== 'illustration'
       ? readVisualArchive(context.chat,context.chat.length,tags,undefined,{includePending:false}) : visual;
     const outfitLocks = useLocks ? activeLocks?.outfitLocks ?? {} : {};
     const appearanceLocks = useLocks ? activeLocks?.appearanceLocks ?? {} : {};
     const note = [slot ? buildSlotTaskNote(rawSource, slot.seq) : '',
-      archive ? visualArchiveNote({...archive,changes:withoutLockedVisualChanges(archive.changes,outfitLocks,appearanceLocks)}) : '',
+      archive ? visualArchiveNote(fast ? archive : { facts:'', pending:'', changes: wardrobeReferences(archive.changes, anchors.entries,rawSource) }) : '',
       visualLockNote(outfitLocks,appearanceLocks)].filter(Boolean).join('\n\n');
     const messages = await buildAutoTagMessages(
       context,
@@ -483,7 +483,11 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       for (const n of tagRes.unknown) unknownNames.add(n);
     }
     if (renderProfile.mode !== 'illustration') {
-      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), fast && !slot, true, outfitLocks, !slot && renderProfile.mode === 'comic-v2', archive && archivedWear(archive.changes),appearanceLocks);
+      finalizeComicPlan(plan, anchors.entries, undefined, lockedNames, archivedOutfits(archive?.changes), !slot, true, outfitLocks, !slot && renderProfile.mode === 'comic-v2', archive && archivedWear(archive.changes),appearanceLocks);
+      if (!fast) {
+        for (const image of plan.images) if (image.visualState) image.visualState.changes = wardrobeChanges(image.visualState.changes);
+        if (plan.visualState) plan.visualState.changes = wardrobeChanges(plan.visualState.changes);
+      }
     }
     if (unknownNames.size) {
       // 模型认为这是角色、却没给它建档 —— 该角色在图里将完全没有外貌。

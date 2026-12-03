@@ -3,14 +3,14 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.33",
+  "js": "dist/index.js?ver=0.4.34",
   "author": "柏柏",
-  "version": "0.4.33",
+  "version": "0.4.34",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "修复推进正文后「当前造型」自动解锁、穿搭变回旧款的问题。",
-    "修复锁定新裤子后，出图提示词仍夹带旧裤子的问题。"
+    "锁定穿搭后，角色仍可随剧情解扣、脱下或穿回原来的衣服。",
+    "标准、简单、极速三种漫画模式都会记录穿搭状态，可在「当前造型」查看。"
   ]
 }

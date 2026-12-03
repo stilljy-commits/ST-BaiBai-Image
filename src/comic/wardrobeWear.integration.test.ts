@@ -8,7 +8,7 @@ import type { STMessage } from '@/st/context';
 import { parseImageTagContent, serializeImageTag } from '@/st/imageTagRegex';
 import { ComicWardrobeLedger } from './characters';
 import { finalizeComicPlan } from './plan';
-import { wardrobeId } from './wardrobe';
+import { matchWardrobeWear, wardrobeId } from './wardrobe';
 
 const person = '林夏', friend = '陈宁';
 const coat = 'red wool coat with brass buttons and a wide collar';
@@ -39,6 +39,12 @@ function naiCaptions(page: Parameters<typeof serializeImageTag>[0], comicV2 = tr
 }
 
 describe('current wardrobe configuration and wear state', () => {
+  it('resolves only a unique garment alias and gives the exact garment ID precedence', () => {
+    expect(matchWardrobeWear(outfit,{coat:{fit:'unbuttoned'}},true)).toEqual({[coat]:{fit:'unbuttoned'}});
+    expect(matchWardrobeWear(outfit+', black rain coat',{coat:{off:true}},true)).toEqual({});
+    expect(matchWardrobeWear(outfit,{'blue coat':{off:true}},true)).toEqual({});
+    expect(matchWardrobeWear(outfit,{[coatId]:{off:false},coat:{off:true}},true)).toEqual({[coat]:{off:false}});
+  });
   it('compares old and new NAI inputs through removing and putting back the same coat', () => {
     const old = reply(prose,[image('P2',[actor(top),actor(bottom,{wardrobePatch:{[coat]:null}})])]);
     finalizeComicPlan(old,[],undefined,undefined,{[person]:outfit},true);
@@ -116,20 +122,21 @@ describe('current wardrobe configuration and wear state', () => {
     expect(book.wearBefore(second.images[0].sourceLine+1,{})[person][coat].off).toBe(true);
   });
 
-  it('renders the locked snapshot while keeping the reusable configuration', () => {
-    const locked=[shirt,trousers,shoes].join(', ');
+  it('keeps the locked configuration but follows how the coat is worn', () => {
     const next=reply(prose,[image('P2',[actor(top,{wear:{[coatId]:{off:false}}})],
-      state({[person]:{outfit:coat,wear:{[coatId]:{off:false}}}}))]);
-    finalizeComicPlan(next,[],undefined,undefined,{[person]:outfit},true,true,{[person]:locked},true,{[person]:{[coat]:{off:true}}});
-    expect(naiCaptions(next.images[0])[0]).not.toContain(coat);
-    expect(next.images[0].visualState?.changes).toEqual({});
+      state({[person]:{outfit:'blue jacket',wear:{[coatId]:{off:false}}}}))]);
+    finalizeComicPlan(next,[],undefined,undefined,{[person]:outfit},true,true,{[person]:outfit},true,{[person]:{[coat]:{off:true,condition:'torn cuff'}}});
+    expect(naiCaptions(next.images[0])[0]).toContain(coat+' torn cuff');
+    expect(naiCaptions(next.images[0])[0]).not.toContain('blue jacket');
+    expect(next.images[0].visualState?.changes[person]).toMatchObject({wear:{[coat]:{off:false}}});
+    expect(next.images[0].visualState?.changes[person].outfit).toBeUndefined();
     const chat=[story(prose)];
     savePoints(chat,0,[visualPoint(prose,{[person]:{outfit,wear:{[coat]:{off:true}}}},'Hallway')]);
     const branch=(chat[0].extra as any)[VISUAL_EXTRA].branches[0];
-    branch.manual={...branch.points[0],changes:{},outfitLocks:{[person]:locked}};
+    branch.manual={...branch.points[0],changes:{},outfitLocks:{[person]:outfit}};
     const archive=readVisualArchive(chat,1,[]);
     expect(archive.changes[person].outfit).toBe(outfit);
-    expect(archive.outfitLocks[person]).toBe(locked);
+    expect(archive.outfitLocks[person]).toBe(outfit);
   });
 
   it('reads wear from V1 sections and sends only the composed tags', () => {

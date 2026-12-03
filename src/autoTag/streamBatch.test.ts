@@ -20,7 +20,9 @@ describe('batched marker planning',()=>{
     const index=ordinary.findIndex(message=>message.content===oldThinking);expect(index).toBeGreaterThan(-1);
     const contractIndex=ordinary.findIndex(message=>message.content.startsWith('你是严谨的剧情画面规划'));
     const specIndex=ordinary.findIndex(message=>message.content.includes(comicV2?DEFAULT_NAI_COMIC_V2_SPEC:DEFAULT_NAI_COMIC_SPEC));
-    expect(marked.filter((_,i)=>![index,contractIndex,specIndex].includes(i))).toEqual(ordinary.filter((_,i)=>![index,contractIndex,specIndex].includes(i)));
+    const unchangedSystem=(messages:typeof ordinary)=>messages.filter((message,i)=>
+      message.role==='system'&&![index,contractIndex,specIndex].includes(i));
+    expect(unchangedSystem(marked)).toEqual(unchangedSystem(ordinary));
     const updated=marked[index].content;
     expect(updated).toContain('每个标记恰好一页');expect(updated).toContain('所属标记的 M 编号');
     expect(updated).not.toContain('把目标正文按事件节拍切成');
@@ -46,7 +48,9 @@ describe('batched marker planning',()=>{
     expect(contract).toContain('含不入画者');
     expect(contract).toContain('未命中就在 changes 中输出 field:"new"');
     expect(contract).toContain('不另写命中名单或证明');
-    expect(marked.at(-1)?.content).toBe(ordinary.at(-1)?.content);
+    const fullFloorEnding='未出图或末图之后有变化时，改在 JSON 顶层填 visualState。';
+    expect(ordinary.at(-1)?.content).toContain(fullFloorEnding);
+    expect(marked.at(-1)?.content).toBe(ordinary.at(-1)?.content.replace(fullFloorEnding,''));
   });
   it.each([false,true])('retains captured style, custom rules, text suppression and change positions in compact comic V2=%s prompts',async(comicV2)=>{
     const batch=prepareStreamBatch(jobs,['bbi_image']);

@@ -59,10 +59,16 @@ export function mergeWardrobeWear(previous?: WardrobeWear, change?: WardrobeWear
 }
 
 /** Resolve IDs at the boundary; the archive retains the canonical garment phrase. */
-export function matchWardrobeWear(outfit: string, wear?: WardrobeWear): WardrobeWear {
+export function matchWardrobeWear(outfit: string, wear?: WardrobeWear, allowUniqueAlias = false): WardrobeWear {
   const items = wardrobeParts(outfit).map(key);
   return Object.fromEntries(Object.entries(wear ?? {}).flatMap(([ref,state]) => {
     const matches=items.includes(ref)?items.filter(item=>item===ref):items.filter(item=>wardrobeId(item)===ref);
+    if (!matches.length && allowUniqueAlias && /^(?:coat|jacket|blazer|shirt|blouse|sweater|cardigan|hoodie|vest|dress|skirt|pants|trousers|jeans|shorts|cape|scarf)$/.test(ref)) {
+      // A bare garment type can only identify one unmistakable item in this person's outfit.
+      const noun = new RegExp(`\\b${ref}$`);
+      matches.push(...items.filter(item => noun.test(item.split(/ with | featuring /,1)[0])));
+      if (matches.length === 1 && (Object.hasOwn(wear ?? {},matches[0]) || Object.hasOwn(wear ?? {},wardrobeId(matches[0])))) return [];
+    }
     return matches.length===1?[[matches[0],state]]:[];
   }));
 }

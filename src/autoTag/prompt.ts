@@ -480,9 +480,10 @@ ${comicOn ? '同格动作关系用 images[].interactions。造型存档用 image
   const thinking = simpleComicOn ? '' : backendThinkingPrompt(options, nlOn, naiCharPromptsOn, environment, planning);
   if (thinking) messages.push({ role: 'system', content: thinking });
   const libraryBlock = library?.trim() || `【角色固定外貌库】[system-maintained; currently empty]\n（当前为空，没有任何角色已建档。世界书、角色卡、柏宝书和正文只提供建档依据；未列在本区块中的正式角色必须通过 field:"new" 建档。）`;
-  const archiveTask = fastComicOn
-    ? '【造型存档】images[].visualState 记段末状态，格式 {"complete":true,"facts":"简短的场景事实","changes":{"原名":{"wear":{"red wool coat":{"off":true}}}}}。changes 只填画格未记录的段末变化，限 outfit/wear/hair/eyes/skin/body/extra/makeup；无变化填 {}。outfit 只记整套配置，临时穿脱写 wear。首次在某格可见的变化写该格人物栏，段末状态不会应用到本页早些时候的画格。若有续接正文，把已明确的变化合入首个相应状态；无法确认前情时填 complete:false、facts:""。'
-      + (planning==='select-scenes' ? '正文分析完但未出图，或末图后还有穿搭变化时，在 JSON 顶层用同格式 visualState 记录尚未保存的楼末变化。' : '')
+  const archiveTask = comicOn
+    ? '【穿搭存档】明确变化必须写入数据，不能只写在人像 tag。入镜时变化写该格人物的 wear；段末变化未入镜时写 images[].visualState，格式 {"complete":true,"facts":"简短场景事实","changes":{"人名":{"wear":{"衣物编号":{"fit":"unbuttoned"}}}}}。照抄衣物编号（无编号用完整衣物短语）。半脱、解扣写 fit，完全脱下才写 off:true，穿回写 off:false，破损写 condition，字段 null 恢复正常。镜头裁切不改状态；段末状态不套到早些画格。'
+      + (fastComicOn ? '无变化填 changes:{}；可记录 outfit/wear/hair/eyes/skin/body/extra/makeup。若有续接正文，把已明确的变化合入首个相应状态；无法确认前情时填 complete:false、facts:""。' : '无状态变化时可省略 visualState。')
+      + (planning==='select-scenes' ? '未出图或末图之后有变化时，改在 JSON 顶层填 visualState。' : '')
     : '';
   const taskBlock = [taskNote?.trim(), archiveTask].filter(Boolean).map(text => `${text}\n\n`).join('');
   const userContent = `${memoryText ? `${memoryText}\n\n` : ''}${libraryBlock}\n\n${taskBlock}${previous ? `${previous}\n\n` : ''}--- 目标正文｜${roleLabel(context, targetFloor)} ---\n${preparedTarget.promptText}`;
