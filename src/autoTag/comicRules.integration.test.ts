@@ -29,6 +29,17 @@ describe('shared visual rules and active natural-language rules across analysis 
       expect(text).toContain('正文明确侧坐、倒坐等则按正文');
       expect(text).toContain('镜头侧拍不等于人物侧坐');
       expect(text).toContain('同格存在明确互动时，用现有images[].interactions记录双方关系');
+      expect(text).toContain('同一次接触中谁做什么、对方哪里接触或受力');
+      expect(text.split('【NSFW画面｜按正文与本格实际可见内容写】')).toHaveLength(2);
+      expect(text).toContain('抱、扶、坐等伴随姿势不能代替核心行为');
+      expect(text).toContain('区分完全露出、局部露出与遮挡');
+      expect(text).toContain('移位衣物写清归属、移到哪里和仍遮住哪里');
+      expect(text).toContain('脸入镜才写正文支持的可见反应');
+      expect(text).toContain('有正文依据且入镜才写其附着位置与可见状态');
+      expect(text).toContain('角色档案的款式不能推出衣物已移位或已脱下');
+      expect(text).toContain('未知的褪下位置、裸露和全脱状态不要补写');
+      expect(text).toContain('准备、进行还是结束');
+      expect(text).not.toContain('表情、动作只写在他自己的 characters[] 条目里');
       expect(text).toContain('cosplay是临时穿着');
       expect(text).toContain('服装/皮肤版本');
       expect(text).toContain('结束cosplay明确写cosplay:null');

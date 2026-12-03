@@ -1124,12 +1124,14 @@ describe('auto tag prompt', () => {
       expect(text.includes('分级(SFW 或 NSFW,按画面实际暴露程度二选一,永远写在 Base 行首位,禁止省略)')).toBe(true);
       // 思维链自查同步。
       expect(text.includes('首位是分级词 SFW 或 NSFW')).toBe(true);
-      // 动作必写:人物条目与思维链都带硬性要求。
+      // 人物条目和自查都要求保留当格实际动作，准备或反应格允许用姿态。
       expect(text.includes('动作必写')).toBe(true);
-      expect(text.includes('没有纯外貌堆砌的静态条目')).toBe(true);
-      // One set of visual rules replaces the old repeated checklist.
+      expect(text).toContain('只有静止、准备或反应的画面可由姿态与表情交代');
+      expect(text).toContain('核心动作没有被伴随姿势取代');
+      // The shared rules cover the garment boundary in a single place.
       expect(text.includes('杜绝穿裤做、凭空全裸')).toBe(false);
-      expect(text.includes('mating press')).toBe(false);
+      expect(text.split('【NSFW画面｜按正文与本格实际可见内容写】')).toHaveLength(2);
+      expect(text).toContain('有贴合画面的标准体位词就用');
     } finally {
       settings.defaultBackend = old.backend;
       settings.nai.model = old.model;

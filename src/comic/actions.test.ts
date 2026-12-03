@@ -72,6 +72,20 @@ describe('action relations from analysis JSON through chat storage to NAI',()=>{
     expect(caption.char_captions[1].char_caption).toContain('target#hug');
   });
 
+  it('keeps the shared event separate from the two sides of a partially visible contact',()=>{
+    const sourcePose = 'leaning from behind, pressing her palm against the outside of the other person’s clothed thigh';
+    const targetPose = 'sitting sideways, her jeans still in place, her thigh pressed from behind through the fabric';
+    const plan = readPlan([{panel, source:'甲', target:'乙', sourcePose, targetPose}]);
+    plan.images[0].tag += ', a visible hand pressing a clothed thigh';
+    const caption = transmitted(plan);
+    expect(caption.base_caption).toContain('a visible hand pressing a clothed thigh');
+    const [source, target] = caption.char_captions.map((character:any)=>character.char_caption);
+    expect(source).toContain(sourcePose);
+    expect(target).toContain(targetPose);
+    expect(source).not.toContain(targetPose);
+    expect(target).not.toContain(sourcePose);
+  });
+
   it('does not discard the valid side when the other optional pose is invalid markup',()=>{
     const plan=readPlan([{panel,source:'甲',target:'乙',sourcePose:'<tag>invalid</tag>',targetPose:'sitting in front of her'}]);
     const caption=transmitted(plan);
