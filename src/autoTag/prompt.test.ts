@@ -71,7 +71,7 @@ describe('auto tag prompt', () => {
   it('keeps the captured comic protocol while live model settings change', async () => {
     const oldNai = { ...settings.nai }; const oldBackend = settings.defaultBackend;
     try {
-      settings.defaultBackend = 'nai'; Object.assign(settings.nai, { model: 'nai-diffusion-5-full', comicMode: true, comicV2: true });
+      settings.defaultBackend = 'nai'; Object.assign(settings.nai, { model: 'nai-diffusion-5-full', comicMode: true });
       const environment = captureAutoTagEnvironment();
       settings.nai.comicMode = false; settings.nai.model = 'nai-diffusion-4-5-full';
       const messages = await buildAutoTagMessages(context(), 1, { ...settings.autoTag }, null, undefined, undefined, undefined, environment.profile, environment);
@@ -80,18 +80,19 @@ describe('auto tag prompt', () => {
     } finally { Object.assign(settings.nai, oldNai); settings.defaultBackend = oldBackend; }
   });
 
-  it('provides consistent text-free comic examples in both comic protocols', async () => {
+  it('provides consistent a text-free native comic example despite a retired setting', async () => {
     const oldNai = { ...settings.nai }; const oldBackend = settings.defaultBackend;
     try {
       settings.defaultBackend = 'nai'; Object.assign(settings.nai, { model: 'nai-diffusion-5-full', comicMode: true, comicText: false, orientationLock: 'landscape' });
-      for (const comicV2 of [false, true]) {
-        settings.nai.comicV2 = comicV2;
+      {
+        Object.assign(settings.nai, { comicV2: false });
         const messages = await buildAutoTagMessages(context(), 1, { ...settings.autoTag }, null);
         const contract = messages.find(message => message.content.startsWith('你是严谨的剧情画面规划'))!.content;
         const sample = JSON.parse(contract.match(/格式固定为：\n([^\n]+)\n/)![1]).images[0];
         expect(sample.size).toBe('landscape'); expect(sample.tag).not.toMatch(/Text:|Chinese text|speech bubble/i);
         expect(JSON.stringify(sample.characters)).not.toMatch(/Text:|speech bubble/i);
-        if (!comicV2) expect(sample.tag).toContain('\n@panel P1\n');
+        expect(sample.tag).not.toContain('\n@panel P1\n');
+        expect(sample.characters).toHaveLength(2);
       }
     } finally { Object.assign(settings.nai, oldNai); settings.defaultBackend = oldBackend; }
   });
@@ -1105,14 +1106,12 @@ describe('auto tag prompt', () => {
       backend: settings.defaultBackend,
       model: settings.nai.model,
       comicMode: settings.nai.comicMode,
-      comicV2: settings.nai.comicV2,
       comicExtraRules: settings.nai.comicExtraRules,
     };
     try {
       settings.defaultBackend = 'nai';
       settings.nai.model = 'nai-diffusion-5-full';
       settings.nai.comicMode = true;
-      settings.nai.comicV2 = true;
       settings.nai.comicExtraRules = '';
       const messages = await buildAutoTagMessages(context(), 1, options, null);
       const text = messages.map(m => m.content).join('\n');
@@ -1135,7 +1134,6 @@ describe('auto tag prompt', () => {
       settings.defaultBackend = old.backend;
       settings.nai.model = old.model;
       settings.nai.comicMode = old.comicMode;
-      settings.nai.comicV2 = old.comicV2;
       settings.nai.comicExtraRules = old.comicExtraRules;
     }
   });

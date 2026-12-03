@@ -1,8 +1,6 @@
 export const NAI_INTERACTION_RULE = '动作写成可见姿态：在人物栏用英文短语交代本人正在做什么、身体朝向及必要支撑，不只写抽象动词或情绪。同一动作有多种坐法、方向或接触方式时，写明能区分它们的关键细节；骑马、自行车、摩托车未说明特殊坐法时，采用正常跨坐、双腿分居坐骑或车体两侧、朝行进方向，正文明确侧坐、倒坐等则按正文。主画格内每位骑乘者都明确astride或正文指定的坐姿，不能仅写sitting或seated。镜头侧拍不等于人物侧坐。有明确互动时，双方各写自己的姿态、相对位置与必要接触点，公共描述写共享对象和核心事件；区分并排同向、相对而坐、从身后接触，共用坐骑或座位须明确同一对象及前后位置。只补决定动作的可见细节，不推算关节角度，不臆造左右手。存在可靠NAI动作标签时，在双方人物栏配对使用source# / target# / mutual#；例如单向拥抱对应source#hug与target#hug，双方相互拥抱才都用mutual#hug，仍须保留自然语言姿态。';
 
-const wardrobeUsage = '同一穿搭不用重写。先定画格，再用outfitView（V1用@outfit_view）照抄档案中的入镜短语；全身且无遮挡可省略该字段。裁切或遮挡不改档。换一件用wardrobePatch（V1用@wardrobe_patch），新增用wardrobe，其余照抄，换前画格用旧衣。穿法变化写人物wear（V1用@wear），不重复写入tag。旧outfit空串只表示当格不补默认衣物。';
-const fastWardrobeUsage = '整套换装才重写wardrobe，换一件用wardrobePatch，新增时其余原样保留。临时穿脱、解扣和破损用人物wear（V1用@wear），键填档案中的衣物编号，新单品用完整短语。如{"red wool coat":{"off":true}}。off:true/false是脱下/穿回，fit是穿法，condition是状况（简短英文），字段写null恢复正常。只报首次变化的格，穿回原件不重写衣物。outfitView只列当格可见的衣物原短语，无可见衣物用空串；裁切不改档。不在人物tag重复衣物词。';
-const wardrobeExample = '用逗号分隔可独立取用的衣物短语或局部短句。示例：fitted white matte stretch turtleneck, long sleeves, vertical and diagonal seams on the white top, split black shoulder straps, the straps curve around the outer bust and attach to the sides of the black underbust corset, fitted black underbust corset from the lower ribs to below the natural waist, high-waisted black ultra-thin tight stretch yoga pants, high heels。';
+export const COMIC_WEAR_RULE = 'wear键用档案衣物编号，缺编号用完整衣物短语。完全脱下写off:true，穿回写off:false。state用英文写该件现在仍成立的穿法和状况，写明部位与结果。任一细节变化时重写这一件的完整state，保留仍成立的细节；明确全部恢复才写state:null。只改变穿脱时仅写off。';
 
 /** Shared concise contract for all three analysis modes. No additional model
  * pass, visible checklist, exhaustive pairwise comparison or reasoning report. */
@@ -15,14 +13,10 @@ ${NAI_INTERACTION_RULE}
 fandom只表示人物本人身份，同人默认保留原作辨识，原创按固定库保留外貌；不为建档重做原作外貌与穿搭。正文明确改设或换装优先。cosplay是临时穿着，不把被cos的角色写入本人的fandom或永久changes；保留本人脸和体型，假发、美瞳等只按正文临时改变。
 【cosplay来源完整性｜优先于精简】每张图中每位cosplay穿着者的首次入镜都必须单列cosplay:{character:被cos角色的可靠英文名,work:所属作品英文名,costume:已明确的服装/皮肤版本}。正文或资料已明确的作品和角色必须保留，不能因为此前提过、未换装、关闭nl或追求简短而省略；同图后续画格沿用本图来源。仅确实无法可靠确定的作品或版本才省略，不编造。程序已确认表用于照抄完整字段，不是少写许可。结束cosplay明确写cosplay:null，换对象或版本从生效位置更新。不输出考据或检查报告。
 兼容旧写法时必须给完整英文来源短句，例如“cosplay, wearing 被cos角色's 明确版本 outfit from 作品.”，不能只写“角色名 costume”“角色名 cosplay”这类无作品的缩写。最终每个可见衣着人物的NAI提示词都要有完整已知来源和镜头内可见衣饰；特写裁切不表示结束cosplay。
-衣着只归本人，不进公共画面栏。首次建档或整套换装时，wardrobe（V1用@wardrobe）从内到外逐件写全已知衣着。每件先写衣类和版型，再写正文明确的领肩、袖型、衣长腰线、下摆裤脚、固定方式、颜色、材质和设计细节。连身衣保持一件，配件跟所属衣物走。特殊覆盖、叠穿或连接用短英文句写清；束带要写起点、路径和接点。自然褶皱不算接缝，超薄或反光不等于透明。未知背面、内层和颜色留空。
-${wardrobeExample}
-${wardrobeUsage}
+衣着只归本人，不进公共画面栏。首次记录、增加单品或整套换装时，wardrobe从内到外逐件写出，未改变的单品照抄。每件一个英文短语，件与件用逗号，同件细节用with或and连起来。如 fitted white matte turtleneck with long sleeves and diagonal seams, red wool coat with brass buttons, black ankle boots。写已知的衣类、版型、领肩、袖型、衣长腰线、下摆裤脚、固定方式、颜色、材质和设计细节。连身衣保持一件，配件跟所属衣物走。特殊叠穿、覆盖与连接写清，束带写起点、路径和接点。自然褶皱不算接缝，超薄或反光不等于透明，未知细节留空。
+真正换一件时用wardrobePatch对象，例如{"navy canvas work jacket":"yellow waterproof raincoat"}。键照抄旧单品完整短语，值填新单品完整短语，其余保持。真正移除且不再属于当套的衣物值填null。临时脱穿只走wear，换衣前的画格沿用旧衣。
+outfitView只列当格可见的衣物原短语，无可见衣物填空串，全身无遮挡可省略。人物tag只写当格实际可见、且不在衣物原短语里的状态细节。裁切和遮挡不改档。
 先按核心动作确定本格景别；页/格与人物描述不无故叠加medium shot、full body等互斥要求。局部特写保留明确部位，不强塞全身、鞋靴或画外细节；不同人物因身高、遮挡产生的合理裁切可以不同。未入镜的脸不写眼神和表情；不为展示服装而改变核心事件取景。
 每格用唯一且一致的位置短句；页描述和该格人物复用同一句。主格由事件决定，位置不固定在末尾或下方；经典四格保留四格，其余自然选择格数。
 同格人物条目与画面左右顺序一致，挨近或接触时用简短相对位置说明归属，不为防串强行分开人物。每人明确自己的可见衣着，不能让一人留空而借用旁人的服装。
 negative是逐人物可选排除词：同格多人尤其贴近时，优先写少量确有串位风险、与本人当前外观互斥的具体发型、衣物或饰物；共享衣物、可合理叠穿的衣物、本人正确特征和泛化颜色不排除，不输出逐人比较过程。没有可靠项省略。逐人物正面衣着先写明确，负面词不替代正面词。`;
-
-export const FAST_COMIC_VISUAL_RULES=COMIC_VISUAL_RULES
-  .replace(wardrobeExample,'每件用一个完整短语，件与件用逗号，单件细节用with等串起。如 fitted white matte turtleneck with long sleeves and diagonal seams, red wool coat with brass buttons, black ankle boots。')
-  .replace(wardrobeUsage,fastWardrobeUsage);

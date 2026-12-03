@@ -4,7 +4,7 @@ import { prepareStreamBatch } from './streamBatch';
 import { settings } from '@/state/settings';
 import { normalizeComicRuleTabs, selectComicRuleTab, updateComicRuleText } from '@/state/comicRuleTabs';
 import type { STContext } from '@/st/context';
-import { COMIC_VISUAL_RULES, FAST_COMIC_VISUAL_RULES } from '@/comic/rules';
+import { COMIC_VISUAL_RULES } from '@/comic/rules';
 
 const prose = '成年旅客小雪在车站查看地图，然后向同伴挥手。';
 const ctx = { chat: [{ name: 'Char', is_user: false, is_system: false, mes: prose }], name1: 'User', name2: 'Char', chatMetadata: {} } as unknown as STContext;
@@ -12,11 +12,10 @@ const batch = prepareStreamBatch([{ id: 'first', input: { text: prose, intent: '
 
 describe('shared visual rules and active natural-language rules across analysis modes', () => {
   it.each(['standard', 'simple', 'fast'] as const)('uses the shared defaults and only the selected rule group in %s', async mode => {
-    for (const v2 of [false, true]) {
       const profile = { naiCharPrompts: true, nl: false, lockedSize: 'portrait' as const };
       const environment = captureAutoTagEnvironment(profile);
       environment.backend = 'nai';
-      Object.assign(environment.nai, { model: 'nai-diffusion-5-full', comicMode: true, comicV2: v2,
+      Object.assign(environment.nai, { model: 'nai-diffusion-5-full', comicMode: true,
         comicAnalysisMode: mode,
         ...normalizeComicRuleTabs({ comicExtraRules: '此作品专用一号规则：背景简洁。' }) });
       selectComicRuleTab(environment.nai, 2);
@@ -24,8 +23,8 @@ describe('shared visual rules and active natural-language rules across analysis 
       const build = () => buildAutoTagMessages(ctx, 0, { ...settings.autoTag, minImages: 1, maxImages: 1 }, null,
         batch.target, undefined, batch.instructions, profile, environment, 'fixed-markers');
       const text = (await build()).map(message => message.content).join('\n');
-      expect(text.split(mode==='fast'?FAST_COMIC_VISUAL_RULES:COMIC_VISUAL_RULES)).toHaveLength(2);
-      expect(text.includes('off:true/false')).toBe(mode==='fast');
+      expect(text.split(COMIC_VISUAL_RULES)).toHaveLength(2);
+      expect(text).toContain('完全脱下写off:true');
       expect(text).toContain('正常跨坐');
       expect(text).toContain('正文明确侧坐、倒坐等则按正文');
       expect(text).toContain('镜头侧拍不等于人物侧坐');
@@ -46,6 +45,5 @@ describe('shared visual rules and active natural-language rules across analysis 
       expect(text).not.toMatch(/六项工程检查|Text:|speech bubble|chinese text/i);
       updateComicRuleText(environment.nai, '');
       expect((await build()).map(message => message.content).join('\n')).not.toContain('此作品专用');
-    }
   });
 });

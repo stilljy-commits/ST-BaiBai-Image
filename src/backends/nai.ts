@@ -410,17 +410,12 @@ export function fullPositivePrompt(nai: NaiSettings, prompt: string, nl = ''): s
   // are parsed locally; unrecognized legacy syntax retains its former raw path.
   // Artist/quality words belong before any Text tail, never inside dialogue.
   if (nai.comicMode && isNai5(nai.model)) {
-    const sections=!nai.comicV2?parseComicSections(prompt):null;
-    let stripped = prompt.trim()
-      .replace(/^\s*<image>\s*/i, '')
-      .replace(/\s*<\/image>\s*$/i, '')
-      .trim();
-    if(sections)stripped=comicSectionBase(sections);
-    if (nai.comicV2||sections) {
-      const visual = comicCaption(stripped).replace(/\s*\n+\s*/g, ', ');
-      return [naiArtistPrompt(nai), visual, naiQualityTags(nai)].filter(Boolean).join(', ');
-    }
-    return stripComicText(stripped);
+    const sections = parseComicSections(prompt);
+    const legacy = /^\s*(?:<image>\s*)?@(?:page|position)\b/i.test(prompt);
+    const content = sections ? comicSectionBase(sections) : prompt.trim().replace(/^<image>\s*/i, '').replace(/\s*<\/image>$/i, '');
+    if (legacy && !sections) return stripComicText(content);
+    const visual = comicCaption(content).replace(/\s*\n+\s*/g, ', ');
+    return [naiArtistPrompt(nai), visual, naiQualityTags(nai)].filter(Boolean).join(', ');
   }
   const artist = naiArtistPrompt(nai);
   const quality = naiQualityTags(nai);
@@ -472,7 +467,7 @@ export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues):
   // 显式传入 > 面板固定种子 > 随机
   const seed = values.seed ?? (nai.seed > 0 ? nai.seed : naiRandomSeed());
   const prompt = fullPositivePrompt(nai, values.prompt, values.nl);
-  const sections=nai.comicMode&&!nai.comicV2&&isNai5(nai.model)?parseComicSections(values.prompt):null;
+  const sections=nai.comicMode&&isNai5(nai.model)?parseComicSections(values.prompt):null;
   const negative = [fullNegativePrompt(nai),!isNaiMedium(nai.model)?sections?.negative:''].filter(Boolean).join(', ');
   const skipCfg = skipCfgAboveSigma(width, height, nai.model, nai.varietyBoost);
   const sampler = isNai5(nai.model) && !NAI_V5_SAMPLERS.has(nai.sampler) ? 'k_euler_ancestral' : nai.sampler;

@@ -31,7 +31,7 @@ function nai(overrides: Partial<NaiSettings> = {}): NaiSettings {
     qualityTags: '',
     negativePrompt: '',
     comicMode: false,
-    comicV2: false,
+
 
     comicPanelStyle: 'eromanga',
     comicGutter: 'bleed',
@@ -125,10 +125,10 @@ describe('parseResolution', () => {
 describe('提示词拼装', () => {
   it('compiles a V1 page to native inputs while removing disabled text', () => {
     const page='<image>\n@page\nSFW, comic page, 2 panels, Chinese text, white borders\n@panel P1\nClose-up, speech bubble\nText: 你好\n@character C1\ngirl, smiling\n</image>';
-    const result=fullPositivePrompt(nai({model:'nai-diffusion-5-full',comicMode:true,comicV2:false}),page);
+    const result=fullPositivePrompt(nai({model:'nai-diffusion-5-full',comicMode:true}),page);
     expect(result).not.toMatch(/Chinese text|speech bubble|Text:/i);
     expect(result).toContain('Close-up');expect(result).not.toContain('@panel');
-    const params=buildNaiParameters(nai({model:'nai-diffusion-5-full',comicMode:true,comicV2:false}),{prompt:page});
+    const params=buildNaiParameters(nai({model:'nai-diffusion-5-full',comicMode:true}),{prompt:page});
     expect((params.v4_prompt as any).caption.char_captions[0].char_caption).toContain('girl, smiling');
   });
   it('compiles a V1 global negative separately from positive quality tags', () => {
@@ -147,7 +147,7 @@ describe('提示词拼装', () => {
   });
 
   it('漫画页 V2 保留 no text 质量词，画师串仍可拼在最前', () => {
-    const comic = nai({ model: 'nai-diffusion-5-full', comicMode: true, comicV2: true, qualityTags: 'best quality, no text' });
+    const comic = nai({ model: 'nai-diffusion-5-full', comicMode: true, qualityTags: 'best quality, no text' });
     const base = 'R-15, 1girl, comic, 3 panels, tight layout, white border, text, chinese text';
     const visual = base.replace(', text, chinese text', '');
     expect(fullPositivePrompt(comic, base)).toBe(`${visual}, best quality, no text`);
@@ -157,7 +157,7 @@ describe('提示词拼装', () => {
     // 画师串照常拼最前
     const withArtist = nai({
       comicMode: true,
-      comicV2: true,
+
       artistPresets: [{ id: 'a1', name: 'A', prompt: 'artist x', quality: '', negative: '' }],
       activeArtistId: 'a1',
     });
@@ -165,7 +165,7 @@ describe('提示词拼装', () => {
   });
 
   it('漫画页 V2 质量词留空回落含 no text 的默认词', () => {
-    const comic = nai({ model: 'nai-diffusion-5-full', comicMode: true, comicV2: true });
+    const comic = nai({ model: 'nai-diffusion-5-full', comicMode: true });
     expect(fullPositivePrompt(comic, '1girl, comic, 3 panels')).toBe(
       '1girl, comic, 3 panels, very aesthetic, masterpiece, no text',
     );
@@ -174,7 +174,7 @@ describe('提示词拼装', () => {
   it('漫画页 V2 把逐人物条目装进 char_captions，只发送画面信息', () => {
     const comic = nai({
       comicMode: true,
-      comicV2: true,
+
       model: 'nai-diffusion-5-full',
     });
     const params = buildNaiParameters(comic, {
@@ -209,7 +209,7 @@ describe('提示词拼装', () => {
   it('漫画页 V2 过滤条目内的对白和气泡', () => {
     const comic = nai({
       comicMode: true,
-      comicV2: true,
+
 
       model: 'nai-diffusion-5-full',
     });
@@ -232,7 +232,7 @@ describe('提示词拼装', () => {
   });
 
   it('漫画页 V2 也过滤写在逗号后面的旧对白', () => {
-    const comic = nai({ model: 'nai-diffusion-5-full', comicMode: true, comicV2: true });
+    const comic = nai({ model: 'nai-diffusion-5-full', comicMode: true });
     const params = buildNaiParameters(comic, {
       prompt: '1girl, comic, 3 panels',
       characters: [{ name: '小雪', tag: '1girl, smile, medium shot, Text: 你好', nl: '' }],

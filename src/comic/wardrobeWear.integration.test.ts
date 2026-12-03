@@ -30,11 +30,11 @@ function savePoints(chat: STMessage[], floor: number, points: ReturnType<typeof 
   chat[floor].extra = { [VISUAL_EXTRA]: { v: 1, branches: { 0: { basis: readVisualArchive(chat,floor,[]).basis,points } } } };
 }
 
-function naiCaptions(page: Parameters<typeof serializeImageTag>[0], comicV2 = true) {
+function naiCaptions(page: Parameters<typeof serializeImageTag>[0]) {
   const saved=serializeImageTag(page);
   expect(saved).not.toMatch(/@wear|"wear":|w[0-9a-z]{5,}":/);
   const {tag,characters}=parseImageTagContent(saved);
-  const parameters=buildNaiParameters({...settings.nai,model:'nai-diffusion-5-full',comicMode:true,comicV2},{prompt:tag,characters,seed:42});
+  const parameters=buildNaiParameters({...settings.nai,model:'nai-diffusion-5-full',comicMode:true},{prompt:tag,characters,seed:42});
   return (parameters.v4_prompt as {caption:{char_captions:{char_caption:string}[]}}).caption.char_captions.map(row=>row.char_caption);
 }
 
@@ -139,11 +139,44 @@ describe('current wardrobe configuration and wear state', () => {
     expect(archive.outfitLocks[person]).toBe(outfit);
   });
 
+  it('keeps a damp cuff when a later page drops rolled sleeves and suppresses it in a face crop', () => {
+    const close = top + ' Close-up on her face and shoulders.';
+    const locked = { [person]: outfit };
+    const plan = reply(prose, [image('P2', [
+      actor(top, { tag: 'girl, upper body, damp left cuff', outfitView: coat, wear: { [coatId]: { off: false, state: 'left sleeve down with a damp cuff' } } }),
+      actor(bottom, { tag: 'girl, close-up on face and shoulders', outfitView: coat + ', shoulders visible' }),
+    ], undefined, top + ' Upper body. ' + close.replace(top, bottom))]);
+    finalizeComicPlan(plan, [], undefined, new Set(), locked, true, true, locked, true,
+      { [person]: { [coat]: { off: true, fit: 'left sleeve rolled to elbow', condition: 'damp cuff' } } });
+    const [first, cropped] = naiCaptions(plan.images[0]);
+    expect(first).toContain('left sleeve down with a damp cuff');
+    expect(first).not.toContain('rolled to elbow');
+    expect(cropped).toContain(coat);
+    expect(cropped).not.toMatch(/damp cuff|trousers|boots|rolled to elbow/);
+    expect(plan.images[0].visualState?.changes[person].wear?.[coat]).toEqual({off:false,state:'left sleeve down with a damp cuff'});
+  });
+
+  it('retains the old garment on a malformed real change and applies a valid replacement as one item', () => {
+    const replacement = 'yellow waterproof raincoat with a zipper';
+    const wrong = reply(prose, [image('P1', [actor(top, { wardrobePatch: `replace coat with ${replacement}`, wear: { [coatId]: { off: true } } })])]);
+    finalizeComicPlan(wrong, [], undefined, new Set(), { [person]: outfit }, true, true, {}, true, {});
+    expect(naiCaptions(wrong.images[0])[0]).toContain(coat);
+    expect(wrong.images[0].visualState?.changes[person]?.wear?.[coat]?.off).toBeUndefined();
+    const corrected = reply(prose, [image('P1', [actor(top, { wardrobePatch: { [coat]: replacement } })])]);
+    finalizeComicPlan(corrected, [], undefined, new Set(), { [person]: outfit }, true, true, {}, true,
+      { [person]: { [coat]: { state: 'damp cuff' } } });
+    const caption = naiCaptions(corrected.images[0])[0];
+    expect(caption).toContain(replacement);
+    expect(caption).toContain(trousers);
+    expect(caption).not.toMatch(/brass buttons|wide collar|damp cuff/);
+    expect(corrected.images[0].visualState?.changes[person].outfit).toBe([replacement,shirt,trousers,shoes].join(', '));
+  });
+
   it('reads wear from V1 sections and sends only the composed tags', () => {
     const legacy=['<image>','@page','SFW, comic page','@panel P1',top+' Full body.',
       '@character C1 '+person,'girl, full body','@wear',JSON.stringify({[coatId]:{fit:'unbuttoned'}}),'</image>'].join('\n');
     const plan=reply(prose,[{...image('P1',[]),tag:legacy}]);
     finalizeComicPlan(plan,[],undefined,undefined,{[person]:outfit},true,true,{},false,{});
-    expect(naiCaptions(plan.images[0],false)[0]).toContain(coat+' unbuttoned');
+    expect(naiCaptions(plan.images[0])[0]).toContain(coat+' unbuttoned');
   });
 });

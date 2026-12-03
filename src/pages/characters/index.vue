@@ -6,7 +6,7 @@ import ModalMask from '@/components/ModalMask.vue';
 import { generateCharTags } from '@/autoTag/charAnchors';
 import { readBookMemory } from '@/autoTag/bookMemory';
 import { readVisualArchive, resolveVisualValue, saveVisualArchive, VISUAL_FIELDS, VISUAL_LOOK_FIELDS, visualArchiveRevision, type VisualFields, type VisualLookField } from '@/autoTag/visualArchive';
-import { activeWardrobeWear, matchWardrobeWear, parseWardrobeWear, wardrobeParts, type WardrobeWear } from '@/comic/wardrobe';
+import { activeWardrobeWear, garmentState, matchWardrobeWear, parseWardrobeWear, wardrobeParts, type WardrobeWear } from '@/comic/wardrobe';
 import { settings } from '@/state/settings';
 import {
   CHAR_TAG_FIELDS,
@@ -114,7 +114,7 @@ function visualLabel(name: string, field: (typeof visualFields)[number]): string
 
 function visualWearLabel(name: string): string {
   const wear = activeWardrobeWear(matchWardrobeWear(visualLabel(name, 'outfit'),currentVisual.value.archive.changes[name]?.wear));
-  return Object.entries(wear).map(([item,state])=>[item,state.off?'已脱下':'',state.fit,state.condition].filter(Boolean).join(' · ')).join(' / ');
+  return Object.entries(wear).map(([item,state])=>[item,state.off?'已脱下':'',garmentState(state)].filter(Boolean).join(' · ')).join(' / ');
 }
 
 function editVisual(name: string) {
@@ -141,7 +141,7 @@ function restoreVisualField(field: VisualField) {
   if (field === 'outfit') { edit.noOutfit = false; edit.wear = {}; }
 }
 
-function editWear(item: string, field: 'off' | 'fit' | 'condition', value: boolean | string) {
+function editWear(item: string, field: 'off' | 'state', value: boolean | string) {
   const edit=visualDraft.value;
   if(!edit)return;
   edit.wear={...edit.wear,[item]:{...edit.wear[item],[field]:typeof value==='string'?value||null:value}};
@@ -185,8 +185,7 @@ async function confirmVisual() {
     const before=initialWear[item],after=nextWear[item];
     const delta={
       ...(Boolean(before?.off)!==Boolean(after?.off)?{off:Boolean(after?.off)}:{}),
-      ...((before?.fit??null)!==(after?.fit??null)?{fit:after?.fit??null}:{}),
-      ...((before?.condition??null)!==(after?.condition??null)?{condition:after?.condition??null}:{}),
+      ...(garmentState(before)!==garmentState(after)?{state:garmentState(after)||null}:{}),
     };
     return Object.keys(delta).length?[[item,delta]]:[];
   }));
@@ -534,12 +533,9 @@ function sourceLabel(entry: CharTagEntry): string {
               <strong>{{ item.phrase }}</strong>
               <label class="bbi-switch-row">已脱下<input type="checkbox" :checked="!!visualDraft.wear[item.key]?.off"
                 @change="editWear(item.key,'off',($event.target as HTMLInputElement).checked)" /></label>
-              <input class="bbi-input" type="text" :aria-label="item.phrase + '的穿法'" placeholder="当前穿法，如 unbuttoned" maxlength="100"
-                :value="visualDraft.wear[item.key]?.fit ?? ''"
-                @input="editWear(item.key,'fit',($event.target as HTMLInputElement).value)" />
-              <input class="bbi-input" type="text" :aria-label="item.phrase + '的状况'" placeholder="衣物状况，如 torn at the cuff" maxlength="100"
-                :value="visualDraft.wear[item.key]?.condition ?? ''"
-                @input="editWear(item.key,'condition',($event.target as HTMLInputElement).value)" />
+              <input class="bbi-input" type="text" :aria-label="item.phrase + '的当前状态'" placeholder="当前状态，如 unbuttoned with a damp left cuff" maxlength="240"
+                :value="garmentState(visualDraft.wear[item.key])"
+                @input="editWear(item.key,'state',($event.target as HTMLInputElement).value)" />
             </div>
           </details>
           <label v-if="!draftGarments.length" class="bbi-switch-row"><span>明确无衣着</span><input type="checkbox" :checked="visualDraft.noOutfit" :disabled="outfitLocked"

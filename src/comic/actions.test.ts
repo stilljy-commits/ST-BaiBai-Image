@@ -30,10 +30,10 @@ function readPlan(interactions: unknown[], comicV2 = true, options: {panel?:stri
     characters:comicV2?characters:[],interactions}]}),batch.target.segments,1,1,batch.markerTargets);
 }
 
-function transmitted(plan: ReturnType<typeof readPlan>, mode:'standard'|'simple'|'fast'='standard', comicV2=true) {
+function transmitted(plan: ReturnType<typeof readPlan>, mode:'standard'|'simple'|'fast'='standard') {
   finalizeComicPlan(plan,[]);
   const image=parseImageTagContent(serializeImageTag(plan.images[0]));
-  const nai:NaiSettings={...settings.nai,model:'nai-diffusion-5-full',comicMode:true,comicV2,comicAnalysisMode:mode,activeArtistId:'',qualityTags:'',undesiredContent:''};
+  const nai:NaiSettings={...settings.nai,model:'nai-diffusion-5-full',comicMode:true,comicAnalysisMode:mode,activeArtistId:'',qualityTags:'',undesiredContent:''};
   return (buildNaiParameters(nai,{prompt:image.tag,characters:image.characters,seed:42}).v4_prompt as any).caption;
 }
 
@@ -41,7 +41,7 @@ describe('action relations from analysis JSON through chat storage to NAI',()=>{
   for(const mode of ['standard','simple','fast'] as const) for(const comicV2 of [false,true]) {
     it.each(scenarios)(`${mode} V2=${comicV2} preserves both sides of $name`,scenario=>{
       const plan=readPlan([{panel,source:'甲',target:'乙',...scenario}],comicV2);
-      const caption=transmitted(plan,mode,comicV2);
+      const caption=transmitted(plan,mode);
       const [source,target]=caption.char_captions.map((character:any)=>character.char_caption);
       expect(source).toContain(scenario.sourcePose);expect(target).toContain(scenario.targetPose);
       expect(source).not.toContain(scenario.targetPose);expect(target).not.toContain(scenario.sourcePose);

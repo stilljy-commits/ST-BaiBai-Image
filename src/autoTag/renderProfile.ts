@@ -30,5 +30,5 @@ export function inferRenderProfile(tag: string): RenderProfile {
 }
 
 export function applyRenderProfile(nai: NaiSettings, profile: RenderProfile): NaiSettings {
-  return { ...nai, comicMode: profile.mode !== 'illustration', comicV2: profile.mode === 'comic-v2' };
+  return { ...nai, comicMode: profile.mode !== 'illustration' };
 }

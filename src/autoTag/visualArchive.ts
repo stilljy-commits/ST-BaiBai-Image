@@ -291,7 +291,7 @@ export function isAppearanceFieldLocked(locks: AppearanceLocks, name: string, fi
 
 export function visualLockNote(outfits: OutfitLocks, appearance: AppearanceLocks): string {
   const clothes = Object.keys(outfits).length
-    ? `【本聊天锁定衣着】${JSON.stringify(outfits)}。固定衣物款式；穿脱、穿法和破损仍按正文报告 wear。按画格取可见部位。` : '';
+    ? `【本聊天锁定衣着】${JSON.stringify(outfits)}。固定衣物款式，实际是否穿着和临时状态仍按正文报告 wear。` : '';
   const looks = Object.keys(appearance).length
     ? `【本聊天锁定外观】${JSON.stringify(appearance)}。只在本人栏按可见部位使用锁定值，禁止写冲突词或上报该字段变化。公共画面栏只写环境、取景与动作。` : '';
   return [clothes, looks].filter(Boolean).join('\n');
@@ -311,7 +311,7 @@ export function visualArchiveNote(archive: { pending: string; facts: string; cha
     return Object.keys(summary).length ? [[name,summary]] : [];
   }));
   return [archive.facts && `【已确认的前情】${archive.facts}`,
-    Object.keys(changes).length && `【当前造型】${JSON.stringify(changes)}。outfit 是衣物配置，wear 是当前穿法。沿用未变化的档案，其次用固定档案。`,
+    Object.keys(changes).length && `【当前造型】${JSON.stringify(changes)}。outfit 是衣物配置，wear 是每件衣物的当前状态。沿用未变化的档案，其次用固定档案。`,
     archive.pending && `【尚未记录的较早正文，仅用于续接，无需为其选图】\n${archive.pending}`].filter(Boolean).join('\n');
 }
 

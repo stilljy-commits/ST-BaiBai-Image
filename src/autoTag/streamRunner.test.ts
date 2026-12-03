@@ -155,7 +155,7 @@ describe('real stream runner with fixed groups of three',()=>{
     finishImage(0);await flush();expect(saveImageResult).toHaveBeenCalled();
   });
   it.each(['standard','simple','fast'] as const)('carries the same female-subject rule through streamed %s analysis',async(mode)=>{
-    Object.assign(settings.nai,{comicMode:true,comicV2:true,comicAnalysisMode:mode});
+    Object.assign(settings.nai,{comicMode:true,comicAnalysisMode:mode});
     settings.autoTag.maxImages=3;beginStreamSession('A');feedStreamText(story(3));await flush();
     expect(h.analyses).toHaveLength(1);expect(h.analyses[0].m[0].note).toContain(STREAM_SCENE_SUBJECT_RULE);
   });
@@ -257,7 +257,7 @@ describe('real stream runner with fixed groups of three',()=>{
     expect(h.analyses).toHaveLength(1);expect(h.images).toHaveLength(3);expect(parseImageTags(h.ctx.chat[1].mes)).toHaveLength(3);expect(h.ctx.chat[1].mes).toContain(footer);
   });
   it('keeps simple mode for all batches in a run and uses a changed setting on the next run',async()=>{
-    Object.assign(settings.nai,{comicMode:true,comicV2:true,comicAnalysisMode:'simple'});
+    Object.assign(settings.nai,{comicMode:true,comicAnalysisMode:'simple'});
     Object.assign(settings.autoTag,{maxImages:6,streamAnalysisConcurrency:1});
     beginStreamSession('A');settings.nai.comicAnalysisMode='standard';
     feedStreamText(story(6));await flush();
@@ -274,7 +274,7 @@ describe('real stream runner with fixed groups of three',()=>{
     expect(h.analyses[2].m[0].note).toContain('全部逐图自检');
   });
   it('keeps simple instructions for a short single-image tail',async()=>{
-    Object.assign(settings.nai,{comicMode:true,comicV2:false,comicAnalysisMode:'simple'});
+    Object.assign(settings.nai,{comicMode:true,comicAnalysisMode:'simple'});
     beginStreamSession('A');feedStreamText(story(1));await flush();expect(h.analyses).toHaveLength(0);
     await attachStory(story(1));expect(h.analyses[0].m[0].note).toContain('细节按简单模式取舍');
     finishAnalysis(0);await flush();expect(h.images).toHaveLength(1);
@@ -475,7 +475,7 @@ describe('real stream runner with fixed groups of three',()=>{
 });
 
 function useComicChannel(){
- Object.assign(settings.nai,{comicMode:true,comicV2:true,comicAnalysisMode:'fast',comicPanelStyle:'universal',comicExtraRules:'',comicNsfwRules:false});
+ Object.assign(settings.nai,{comicMode:true,comicAnalysisMode:'fast',comicPanelStyle:'universal',comicExtraRules:'',comicNsfwRules:false});
  settings.channels=[{id:'compact',name:'test',provider:'openai',url:'https://api.deepseek.com/v1',key:'dummy',model:'deepseek-flash',temperature:1,maxTokens:2048,timeoutSec:60,stream:false,excludeParams:[],reasoningEffort:'max'}];
  settings.assignments.tagGen='compact';Object.assign(settings.autoTag,{maxImages:6,minImages:0,streamAnalysisConcurrency:1});
 }
@@ -496,7 +496,7 @@ describe('source ordered costume completion before NAI',()=>{
  });
  for(const mode of ['standard','simple','fast'] as const)for(const v2 of [true,false]){
   it(`${mode} V2=${v2} repairs a later batch that finished before the first cosplay source`,async()=>{
-   useComicChannel();Object.assign(settings.nai,{comicAnalysisMode:mode,comicV2:v2});settings.autoTag.streamAnalysisConcurrency=2;
+   useComicChannel();Object.assign(settings.nai,{comicAnalysisMode:mode});settings.autoTag.streamAnalysisConcurrency=2;
    beginStreamSession('A');feedStreamText(Array.from({length:6},(_,i)=>'小雪事件'+i+'发生。\n[img: 画面'+i+']').join('\n'));await flush();expect(h.analyses).toHaveLength(2);
    const response=(first:boolean)=>{
     const cosplay={character:'Hero',work:'Example Work',costume:'Festival'};

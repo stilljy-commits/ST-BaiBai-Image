@@ -16,15 +16,15 @@ const jobs = [
   { id:'third', input:{text:'两人走过广场。',intent:'走过广场',sourceLine:11,raw:'',prefix:''} },
 ];
 const ctx = {chat:[{name:'Char',is_user:false,is_system:false,mes:jobs.map(j=>j.input.text).join('\n')}],name1:'User',name2:'Char',chatMetadata:{}} as unknown as STContext;
-function fixture(v2 = true, mode: 'simple' | 'standard' = 'simple', nl = false) {
+function fixture(mode: 'simple' | 'standard' = 'simple', nl = false) {
   const profile = {naiCharPrompts:true,nl,lockedSize:'landscape' as const};
   const environment = captureAutoTagEnvironment(profile);
   environment.backend = 'nai';
-  Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true,comicV2:v2,comicAnalysisMode:mode,comicPanelStyle:'slice',comicExtraRules:''});
+  Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true,comicAnalysisMode:mode,comicPanelStyle:'slice',comicExtraRules:''});
   return {profile,environment};
 }
-async function build(v2 = true, fixed = true) {
-  const {profile,environment} = fixture(v2);
+async function build(fixed = true) {
+  const {profile,environment} = fixture();
   const batch = prepareStreamBatch(jobs,[],true);
   const messages = await buildAutoTagMessages(ctx,0,{...settings.autoTag,minImages:3,maxImages:3},null,batch.target,null,batch.instructions,profile,environment,fixed?'fixed-markers':'select-scenes');
   const prompt = messages.find(m=>m.content.startsWith('【漫画分析·简单模式】'))!.content;
@@ -33,16 +33,16 @@ async function build(v2 = true, fixed = true) {
 }
 
 describe('switchable simple comic analysis',()=>{
-  it.each([true,false])('keeps the native V2=%s format and maps three final images back to their markers',async(v2)=>{
-    const {messages,prompt,sample,batch}=await build(v2);
+  it('maps three native comic images back to their markers',async()=>{
+    const {messages,prompt,sample,batch}=await build();
     const raw=JSON.stringify({...sample,images:batch.groups.map(group=>({...sample.images[0],position:group.markerId}))});
     const plan=parseImagePlan(raw,batch.target.segments,3,3,batch.markerTargets);
     finalizeComicPlan(plan,[]);
     expect(splitStreamBatch(plan,batch).map(image=>image.sourceLine)).toEqual([5,8,11]);
     for (const image of plan.images) {
       expect(image.size).toBe('landscape');
-      expect(image.characters).toHaveLength(v2?2:0);
-      expect(image.tag.startsWith('<image>')).toBe(!v2);
+      expect(image.characters).toHaveLength(2);
+      expect(image.tag.startsWith('<image>')).toBe(false);
       const restored=parseImageTagContent(serializeImageTag(image));
       expect(restored?.tag).toBe(image.tag);
       expect(restored?.characters).toEqual(image.characters);
@@ -52,15 +52,15 @@ describe('switchable simple comic analysis',()=>{
     for (const job of jobs) expect(messages.at(-1)!.content).toContain(job.input.text);
   });
 
-  it.each([true,false])('uses a visual-only example with V2=%s',async(v2)=>{
-    const {sample,prompt}=await build(v2);
+  it('uses a visual-only example',async()=>{
+    const {sample,prompt}=await build();
     expect(JSON.stringify(sample.images)).not.toMatch(/Text:|speech bubble|chinese text/i);
     expect(sample.images[0].size).toBe('landscape');
     expect(prompt).toContain('只用画面讲故事');
   });
 
-  it.each([true,false])('uses P positions for whole-floor analysis in V2=%s',async(v2)=>{
-    const {prompt,sample,batch}=await build(v2,false);
+  it('uses P positions for whole-floor analysis',async()=>{
+    const {prompt,sample,batch}=await build(false);
     expect(prompt).toContain('必须满足下限3页');
     expect(sample.images[0].position).toBe('P2');
     const plan=parseImagePlan(JSON.stringify(sample),batch.target.segments,1,3);
@@ -68,7 +68,7 @@ describe('switchable simple comic analysis',()=>{
   });
 
   it('keeps four panels, user rules, profile requirements and the settings snapshot',async()=>{
-    const {profile,environment}=fixture(true,'simple',true);
+    const {profile,environment}=fixture('simple',true);
     environment.nai.comicPanelStyle='yonkoma';environment.nai.comicExtraRules='保留地图上的红色圆形标志。';
     settings.nai.comicAnalysisMode='standard';settings.nai.comicPanelStyle='slice';
     const messages=await buildAutoTagMessages(ctx,0,{...settings.autoTag},null,undefined,'小雪已有固定外貌',undefined,profile,environment);

@@ -8,7 +8,7 @@ it('round trips stable identity and rendering mode without exposing them as prom
   expect(parseImageTagContent(tag)).toMatchObject({slotId:'run_1',tag:'1girl, comic, 2 panels',renderProfile:{mode:'comic-v2',text:false}});
 });
 it('preserves illustration rendering despite global comic settings and rejects 4.5 comic',()=>{
-  const nai={...settings.nai,comicMode:true,comicV2:true,model:'nai-diffusion-4-5-full' as const};
+  const nai={...settings.nai,comicMode:true,model:'nai-diffusion-4-5-full' as const};
   expect(captureRenderProfile(nai).mode).toBe('illustration');
   expect(captureRenderProfile({...nai,model:'nai-diffusion-5-full'},'comfyui').mode).toBe('illustration');
   expect(applyRenderProfile(nai,{mode:'illustration',text:true}).comicMode).toBe(false);

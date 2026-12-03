@@ -58,7 +58,8 @@ describe('comic analysis mode settings migration',()=>{
     const {settings,hydrateSettings}=await import('./settings');
     await hydrateSettings();
     const expected=mode==='fast'?'fast':mode==='simple'?'simple':'standard';
-    expect(settings.nai).toMatchObject({model:nai.model,comicMode:true,comicV2:true,comicPanelStyle:'yonkoma',steps:31,comicAnalysisMode:expected});
+    expect(settings.nai).toMatchObject({model:nai.model,comicMode:true,comicPanelStyle:'yonkoma',steps:31,comicAnalysisMode:expected});
+    expect(settings.nai).not.toHaveProperty('comicV2');
     expect(settings.nai).not.toHaveProperty('comicText');
     expect(h.context!.extensionSettings.baibai_image.nai.comicAnalysisMode).toBe(expected);
   });

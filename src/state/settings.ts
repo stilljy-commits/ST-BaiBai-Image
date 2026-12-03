@@ -293,8 +293,6 @@ export interface NaiSettings extends BackendConn {
    * NAI V5 漫画页模式。每张图是一页，页面布局与逐格人物走原生的独立提示词。
    */
   comicMode?: boolean;
-  /** New analyses always use V2. False is only used when rendering a saved V1 image. */
-  comicV2?: boolean;
   /** fast 沿用 standard 分镜，只减少世界书和较早正文等输入。 */
   comicAnalysisMode?: 'standard' | 'simple' | 'fast';
   /** Connection/model/mode scoped reasoning overrides. Standard and fast share the standard entry. */
@@ -312,7 +310,7 @@ export interface NaiSettings extends BackendConn {
   comicGutter?: string;
   /**
    * 同人角色防夺舍(comicMode 开启时生效,默认关)。开启后规范指引把经核实的
-   * 原作关联标签(artist: 开头画师标签优先)写进同人角色的 @negative,
+   * 原作关联标签(artist: 开头画师标签优先)写进同人角色的 characters[].negative,
    * 防止整页画风被原作夺舍;仅同人 RP 时需要。
    */
   comicAntiPossession?: boolean;
@@ -1052,68 +1050,11 @@ Example (小雪 is the principal character and has a library profile; 三年级�
 {{#nl}}{"position":"P2","tag":"2girls, rooftop, sunset, medium shot, foot on hand","nl":"Two girls on a rooftop at sunset, one pinning the other's hand under her foot.","characters":[{"name":"小雪","tag":"girl, long black hair, blue eyes, white dress, source#stepping on","nl":"The girl on the left presses her opponent's hand down with one foot."},{"name":"三年级队长","tag":"girl, short brown hair, amber eyes, grey training uniform, lying on ground, surprised, looking up, target#stepped on","nl":"The other girl lies on the ground on the right, her hand pinned, staring up in shock."}],"size":"landscape"}{{/nl}}{{^nl}}{"position":"P2","tag":"2girls, rooftop, sunset, medium shot, foot on hand","characters":[{"name":"小雪","tag":"girl, long black hair, blue eyes, white dress, source#stepping on"},{"name":"三年级队长","tag":"girl, short brown hair, amber eyes, grey training uniform, lying on ground, surprised, looking up, target#stepped on"}],"size":"landscape"}{{/nl}}`;
 
 /**
- * 漫画页模式内置规范(nai.comicMode 开启时替换 V5 规范使用)。
- * 每张图 = 一整页漫画,LLM 把 @page/@panel/@character/Text 分段指令写进 tag,
- * nai.ts 本地拆分成 Base 和独立人物提示,由 NovelAI 单次生成整页分格漫画。
- * 与 V5 插图规范的关键差异:nl/characters/negative 恒空、size 默认 portrait（渠道锁定方向优先）、
- * 分段标记只用于插件内部,不会作为普通画面词传给模型。
- */
-export const DEFAULT_NAI_COMIC_SPEC = `【NovelAI V5 漫画页规范】
-你输出的每张图会被直接发送给 NovelAI Diffusion V5 Full 生图接口,渲染为**一整页漫画**(多画格)。整页指令文本写在 tag 键里,其余键按本规范第一节的口径填写。
-
-━━━ 一、JSON 各键口径 ━━━
-- position:不变,仍是正文 P 编号。
-- tag:一段完整的 <image>...</image> 漫画页指令文本(语法见第二节)。tag 内除首尾这一对外,不得出现任何其他标签、注释、JSON 或说明文字。页文本内的换行在 JSON 字符串里写成 \\n 转义。
-- nl:恒为空字符串 ""。页面内容已全部在 tag 中,禁止再写自然语言描述。
-- characters:恒为空数组 []。人物已作为页文本内的 @character 段存在,禁止再填 characters 数组。
-- negative:恒为空字符串 ""。页级排除词写在首个@panel之前的@negative段；人物排除词归该人物后面的@negative段。
-- size:默认 "portrait"；若任务协议指定渠道锁定方向，则遵循该方向和画幅。
-
-━━━ 二、页文本语法 ━━━
-<image> 内部使用以下插件分段语法，每个标记独占一行。@page必需，逐格写@panel，有人物才写@character；无排除词可省略@negative。程序本地解析这些标记，不把它们当作模型的视觉词。标记之后的内容延续到下个标记。
-
-<image>
-@page
-分级、去重后的实际人数词、页面形态、画格数量、布局(各画格的位置与大小,用英文完整句描述)、全局光影(光源方向+时间+色调)
-@non_character
-可选:整页环境与非人物视觉说明
-
-@panel P1
-本格在页面上的位置与大小、景别与构图、环境及非人物演出
-
-@character C1 原名
-boy / girl / other + 可靠fandom身份、必要可见外貌、动作、表情、语气标签
-@outfit
-旧格式单格衣着；显式空段表示该格不恢复默认衣物，新分析按共同衣着规则输出
-
-@negative
-只归上方人物的可靠互斥排除词；没有则省略
-
-@panel P2
-……继续按上述方式写下一格
-</image>
-
-━━━ 三、分镜规则 ━━━
-1. 每页只写一个@page；@panel按从右到左、先上后下的阅读顺序编号。人物编号全页稳定、附正文原名，程序据此保留人物归属；每格位置短句也要放进该格人物段。
-2. @non_character和 @negative 没有内容时整段直接省略,不写空段。
-3. 页面形态:普通分格写comic，整页单格写full page comic。格数按事件自然取舍，不拆重复镜头；经典四格仍是均衡四格。强调型风格保留主格，按事件决定其位置；轻松日常、喜剧日常不强制主格过半；仅通用规则按事件自然分配主次，不强制主格过半。阅读顺序与戏剧重心分别处理，不把主格固定在末尾或底部。每格有唯一英文位置短句，页面、画格和该格人物复用同一句，不让同一称呼指向两个不同画格。
-4. **@page 的全局视觉标签必须包含 high complexity**(V5 官方复杂度标签,细节密度显著提升);只有刻意追求极简/留白风格的页面才降为 medium complexity。追求极华丽演出时可写 ultra complexity。
-5. 每格景别从 close-up / upper body / medium shot / full body / wide shot 中选一个,且必须完整容纳该格核心动作。
-6. 环境延续:连续页共享同一场景时,后续页的环境描述可以简化,但光源方向与时间必须保持一致。
-7. 一页覆盖正文一段连续剧情(一个完整事件节拍)。返回多张图时,每张是独立的一页,按正文先后顺序排页,人物外貌、服装与场景跨页保持连续。
-9. 人物外貌:用户明确字段照抄，1girl/1boy转girl/boy。同人优先可靠fandom身份与当前镜头必要特征，自动建档不重新设计原作穿搭；用户改设和正文换装优先。原创沿用固定外貌，无名路人简洁补足、同页保持一致，不编姓名。当前衣着可用该人物的@outfit段，专属互斥项可用其后的@negative，角色标记附原名供程序对应。
-10. 剧情事实(在场人物、动作、道具、事件)严格以正文为准,不得编造;镜头、构图、光影、氛围、画格布局由你主动补全——正文没写不是省略的理由;每格的环境与演出描述写具体、写满,不要只给一句话。
-11. 权重微调:需要突出关键视觉焦点时用 1.2::词::,弱化次要元素用 0.6::词::;只作用于视觉词,不得包裹协议标记、画格编号、Text 原文;权重块必须闭合。
-
-━━━ 四、输出示例(骨架,仅示意结构) ━━━
-{"position":"P2","tag":"<image>\\n@page\\nSFW, 1girl, comic page, 1 panel, full color, high complexity, afternoon light\\n@panel P1\\nThis single panel fills the page. Medium shot, welcoming a guest.\\n@character C1 小雪\\ngirl, long black hair, blue eyes, smiling\\n@wardrobe\\nwhite linen blouse, stand collar, long sleeves\\n</image>","nl":"","characters":[],"negative":"","size":"portrait"}`;
-
-/**
  * 漫画页分镜风格(comicPanelStyle 的可选值)。rule 文本会作为「五、分镜风格与画面执行」
  * 的风格块注入规范;七种风格均叠加在共同的通用映画文法上。
  * universal 是兼容旧设置的「不附加风格」选项,不是第八种风格。
  */
-export const DEFAULT_NAI_COMIC_UNIVERSAL_GRAMMAR = '通用映画文法(所有方案共用):按演出目的选择景别,远景交代空间、中景呈现互动、近景突出反应与细节,连续镜头可沿用相同景别,不为变化堆叠角度。按剧情空间选择普通分格页或整页单格;主格是面积与戏剧重心,不必等于阅读顺序第一格。右上向左、再向下阅读;每格位置与大小称呼在布局、画格、人物描述中保持唯一且一致,独立时刻的切入格计入总格数,最终布局用英文完整句。转场或时间变化时建立环境,连续场景保留必要地标与光源依据。每格只定格一个清晰时刻,连续动作拆格,写清施动者、对象、接触点与承托关系。关键道具的持有人、左右手、开合或损坏状态,以及衣着和接触状态跨格持续,裁出画面不等于消失或重置,仅按正文变化。场景、人物归属遵守所用V1/V2协议;格形与节奏由所选附加风格决定,未附加风格时按事件自然分配,不强制主格过半;留白遵守单独选择,不由风格覆盖。';
+export const DEFAULT_NAI_COMIC_UNIVERSAL_GRAMMAR = '通用映画文法(所有方案共用):按演出目的选择景别,远景交代空间、中景呈现互动、近景突出反应与细节,连续镜头可沿用相同景别,不为变化堆叠角度。按剧情空间选择普通分格页或整页单格;主格是面积与戏剧重心,不必等于阅读顺序第一格。右上向左、再向下阅读;每格位置与大小称呼在布局、画格、人物描述中保持唯一且一致,独立时刻的切入格计入总格数,最终布局用英文完整句。转场或时间变化时建立环境,连续场景保留必要地标与光源依据。每格只定格一个清晰时刻,连续动作拆格,写清施动者、对象、接触点与承托关系。关键道具的持有人、左右手、开合或损坏状态,以及衣着和接触状态跨格持续,裁出画面不等于消失或重置,仅按正文变化。场景、人物归属遵守漫画页协议;格形与节奏由所选附加风格决定,未附加风格时按事件自然分配,不强制主格过半;留白遵守单独选择,不由风格覆盖。';
 
 export const COMIC_PANEL_STYLES: ReadonlyArray<{ id: string; label: string; description: string; rule: string }> = [
   {
@@ -1213,7 +1154,7 @@ export const DEFAULT_COMIC_EXTRA_RULES = `女性胸部规则:每个女性角色(
 
 /**
  * 漫画页模式规范附加块:共同映画文法 + 可选风格/留白/色彩/光影/道具场景一致性/防夺舍。
- * 追加在 DEFAULT_NAI_COMIC_SPEC 之后,构成完整规范。
+ * 追加在漫画页规范之后。
  */
 export function resolveComicPanelStyle(id?: string) {
   return COMIC_PANEL_STYLES.find(style => style.id === id) ?? COMIC_PANEL_STYLES[0];
@@ -1242,63 +1183,14 @@ export function buildComicAddenda(nai: {
   );
   if (nai.comicAntiPossession) {
     lines.push(
-      '16. 同人角色防夺舍:同人角色的 @negative 写经核实的原作关联标签——优先选择确实对应原作作者、以 artist: 开头的有效画师标签;没有可靠画师标签时选择经核实的原作作品标签。标签必须属于该角色的原作,不根据中文姓名或译名猜造。只排除原作画风影响,角色本人的正确发型、眼睛、服装与标志物不作为排除项;没有可靠标签时省略该 @negative 条目。',
+      '16. 同人角色防夺舍:同人角色的 characters[].negative 写经核实的原作关联标签——优先选择确实对应原作作者、以 artist: 开头的有效画师标签;没有可靠画师标签时选择经核实的原作作品标签。标签必须属于该角色的原作,不根据中文姓名或译名猜造。只排除原作画风影响,角色本人的正确发型、眼睛、服装与标志物不作为排除项;没有可靠标签时省略该人物排除词。',
     );
   }
   return lines.join('\n');
 }
 
 /**
- * 漫画页模式内置思维链(与 DEFAULT_NAI_COMIC_SPEC 配套,替换 V5 插图思维链使用)。
- * 结构仍是三层,但第二层槽位块换成「逐页分镜块」:布局、逐格镜头、连续状态。
- */
-export const DEFAULT_NAI_COMIC_THINKING = `【漫画页输出前思考清单】
-先在 <thinking> 与 </thinking> 之间按下面顺序过一遍,思考结束后再输出最终 JSON。除这一个 <thinking> 块与最终 JSON 外,不得输出任何内容,也不得开启第二个 <thinking> 块。分条写关键结论,不复述正文、不写寒暄、不抄规范。每个判断一次定死,不自问、不列候选、不推翻重选。
-
-第一层|全局判断(整楼各做一次)
-
-A. 事实与状态账本
-   - 只给目标正文选页;此前上下文只用于理解连续性。目标正文事实优先。
-   - 区分:角色库永久事实;连续页应继承的临时状态(服装穿脱、湿身污渍、手持物、伤势);只属于单格的表情、视线、姿势。
-   - 没有明确变化、解除或时间/场景跳跃时,临时状态跨页保持。
-
-B. 角色清点
-   - 逐个列出实际在场角色,每人一行:命中的【角色固定外貌库】条目,或需 field:"new" 建档,或一次性角色(不建档不进库)。
-   - 建档规则与主流程一致:hair 必须带发色+长度/发型,eyes 必须带瞳色;同人角色 fields.fandom 写可靠英文身份 tag;即使本楼不出图也要完成建档与 changes 检查。
-   - 永久外貌变化(染发、剪发、永久变身)写 changes 并标生效 P编号;临时状态不写。
-
-C. 服装时间线
-   - 每个在场角色一行:从 P 几起穿什么。每套服装冻结「视觉指纹」(版型+主色+关键部件),跨页复用同一份,禁止退回 school uniform 这类笼统孤立词。
-
-D. 时代与世界观
-   - 定一套具体、自洽的时代/文明/视觉体系,全部页面沿用;只决定「怎么画」,不得借机编造场景事实。
-
-E. 分页规划
-   - 把目标正文按事件节拍切成 1～N 页(张数遵守任务协议的数量范围),每页注明:覆盖的正文范围|场景|本页核心事件|主格内容。
-   - 相邻页必须覆盖不同的剧情推进,禁止同一瞬间的换镜头版本。
-   - 每页选定 position P编号:画面所需事实刚刚完整成立、且尚未切换到下一场景的位置。
-
-第二层|逐页槽位块(E 选定的每页各写一块)
-
-■ 第N页(P<编号>)
-  覆盖剧情:<一句话>
-  页面形态:<comic / full page comic>
-  画格布局:<画格数 + 每格位置与大小,谁主谁辅>
-  逐格镜头:
-   - P1 格:<景别>|<在场人物>|<核心动作/接触点>
-   - P2 格:……
-  环境光:<光源方向 + 时间 + 色调>
-  连续状态:<各人物衣着当前状态、手持物、与上一页的衔接>
-
-第三层|落笔前自查(只核对,不预写答案)
-   - 每页的 tag 都是完整 <image>...</image> 页文本,且 @page、每个 @panel、每个 @character 标记都实际存在、各自独占一行(JSON 里写成 \\n)——任何标记被省略或并入上一行都是致命错误。
-   - 有且只有一个 @page,@panel 按日漫阅读顺序编号,每个可见人物都有 @character 段,库中角色外貌逐字照抄;**同人角色的 @character 段首是 fandom 身份 tag**(库中 fields.fandom 逐字),不是的话立即改对。
-   - nl 全部为空字符串,characters 全部为空数组,negative 全部为空字符串,size 遵循任务协议的画幅规则，未锁方向时用 portrait。
-   - 每格景别只写一个且容纳该格核心动作;主次与所选风格一致:经典四格均衡四格,轻松日常和喜剧日常优先规整节拍;仅通用规则按事件自然分配主次;其他强调型风格的主格承载本页核心事件且面积过半。
-   - 剧情事实可追溯到正文,没有编造人物、动作或道具;页数与张数设定一致;建档与 changes 已完成。`;
-
-/**
- * 漫画页模式 V2 规范(nai.comicMode + comicV2 开启时使用)。
+ * 漫画页模式规范(nai.comicMode 开启时使用)。
  * 架构对齐 1.3.1 预设:页面布局走 Base 行(tag 键),每个画格内每个可见人物
  * 单独一条 Character Prompt(characters 数组)——char_captions 是 V5 训练过的
  * 结构化输入通道,每条享有独立注意力。与 V1(@page/@panel 标记整页文本)互斥。
@@ -1566,7 +1458,6 @@ function naiDefaults(): NaiSettings {
     varietyBoost: true,
     normalizeRefStrength: true,
     comicMode: false,
-    comicV2: true,
     comicAnalysisMode: 'standard',
     comicReasoningByModel: {},
     comicPanelStyle: 'eromanga',
@@ -2112,7 +2003,6 @@ function normalizeNai(raw: unknown, def: NaiSettings): NaiSettings {
     normalizeRefStrength:
       typeof o.normalizeRefStrength === 'boolean' ? o.normalizeRefStrength : def.normalizeRefStrength,
     comicMode: typeof o.comicMode === 'boolean' ? o.comicMode : def.comicMode,
-    comicV2: true,
     comicAnalysisMode: o.comicAnalysisMode === 'fast' ? 'fast' : o.comicAnalysisMode === 'simple' ? 'simple' : 'standard',
     comicReasoningByModel: normalizeComicReasoningMap(o.comicReasoningByModel),
     comicPanelStyle:

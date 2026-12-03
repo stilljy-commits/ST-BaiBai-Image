@@ -24,7 +24,7 @@ const nai: NaiSettings = {
   qualityTags: '',
   negativePrompt: '',
   comicMode: true,
-  comicV2: true,
+
 
   comicPanelStyle: 'eromanga',
   comicGutter: 'bleed',

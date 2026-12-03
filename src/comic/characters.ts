@@ -5,7 +5,7 @@ import type { OutfitLocks } from '@/autoTag/visualArchive';
 import { conflictingAppearance, conflictingClothing, conflictsWithOwnClothing, isBareColor, standaloneGarment } from './clothingExclusions';
 import { applyComicCharacterExclusions, type ComicExclusionSubject } from './characterExclusions';
 import { comicPanelKey } from './sections';
-import { activeWardrobeWear, matchWardrobeWear, mergeWardrobeWear, NORMAL_WEAR, patchWardrobe, renderWardrobeWear, selectWardrobe, type ComicOutfits, type ComicWear, type WardrobeWear } from './wardrobe';
+import { activeWardrobeWear, matchWardrobeWear, mergeWardrobeWear, NORMAL_WEAR, patchWardrobe, renderWardrobeWear, selectWardrobe, withoutWearRemovals, type ComicOutfits, type ComicWear, type WardrobeWear } from './wardrobe';
 
 const apparel = /\b(?:coat|jacket|blazer|cardigan|hoodie|sweater|shirt|blouse|vest|uniform|dress|skirt|pants|trousers|jeans|shorts|robe|kimono|yukata|suit|apron|scarf|gloves|hat|cap|boots|shoes|socks|stockings|tights|leggings|swimsuit|leotard|bodysuit|armor|armour|cape|costume|clothes|clothing|outfit)\b/i;
 const cosplay = /\b(?:cosplay(?:ing)?|dressed as)\b/i;
@@ -169,13 +169,14 @@ export function finalizeComicCharacters(characters:readonly ImageCharacterPrompt
     let tag=withoutTemplateIdentity(character.tag);
     const fallback=entry&&(!entry.fields.fandom||confirmedAppearanceField(entry,'outfit'))?entry.fields.outfit:undefined;
     const effective=timeline.effective[index]??old??fallback;
-    const selected=outfitView!==undefined&&effective!==undefined?selectWardrobe(effective,outfitView):undefined;
+    const detail=detailClothes(character);
+    const selected=outfitView!==undefined&&effective!==undefined?selectWardrobe(effective,outfitView,detail):undefined;
     const outfitLocked=Object.hasOwn(locks,character.name);
     let currentWear: WardrobeWear | undefined;
     if(context.wear && effective!==undefined){
       const prior=Object.hasOwn(wear,character.name)?wear[character.name]:undefined;
       const matched=matchWardrobeWear(effective,prior);
-      const delta=matchWardrobeWear(effective,change,true);
+      const delta=matchWardrobeWear(effective,change && wardrobePatch && timeline.effective[index]===undefined ? withoutWearRemovals(change) : change,true);
       for(const item of Object.keys(activeWardrobeWear(prior))){
         if(!Object.hasOwn(matched,item))delta[item]=NORMAL_WEAR;
       }
@@ -186,9 +187,9 @@ export function finalizeComicCharacters(characters:readonly ImageCharacterPrompt
         updates[character.name]=mergeWardrobeWear(updates[character.name],delta);
       }
     }
-    const visible=selected??(showClothes&&effective!==undefined?visibleComicOutfit(effective,frame):'');
+    const visible=selected??(showClothes&&!detail&&effective!==undefined?visibleComicOutfit(effective,frame):'');
     const worn=currentWear&&effective!==undefined&&Object.keys(activeWardrobeWear(currentWear)).length
-      ?renderWardrobeWear(withComicCostume(effective,null),currentWear,withComicCostume(visible,null)):undefined;
+      ?renderWardrobeWear(withComicCostume(effective,null),currentWear,withComicCostume(visible,null),!detail):undefined;
     if(clothingVisible!==false&&(showClothes||selected)&&outfit!==''){
       knownWardrobes[index]=worn??timeline.effective[index]??(protect||outfitLocked?old??undefined:undefined);
     }
@@ -199,7 +200,7 @@ export function finalizeComicCharacters(characters:readonly ImageCharacterPrompt
       if(clothingVisible!==false&&outfit!==''&&effective!==undefined){
         if(worn!==undefined)tag=append(tag,worn);
         else if(selected!==undefined)tag=append(tag,selected);
-        else if(showClothes)tag=append(tag,visibleComicOutfit(withComicCostume(effective,costume),frame));
+        else if(showClothes&&!detail)tag=append(tag,visibleComicOutfit(withComicCostume(effective,costume),frame));
       }
     }else if(outfit!==undefined){
       tag=without(tag,[entry?.fields.outfit??'',old??'',outfit]);

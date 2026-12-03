@@ -7,7 +7,6 @@ import { buildAutoTagMessages, captureAutoTagEnvironment } from './prompt';
 import { prepareTargetText } from './clean';
 import { settings } from '@/state/settings';
 import type { STContext } from '@/st/context';
-import { COMIC_VISUAL_RULES, FAST_COMIC_VISUAL_RULES } from '@/comic/rules';
 
 vi.mock('@/st/context', async importOriginal => ({
   ...await importOriginal<typeof import('@/st/context')>(),
@@ -67,7 +66,7 @@ describe('visual context in the analysis request', () => {
     const profile = { naiCharPrompts: true, nl: false, lockedSize: 'portrait' as const };
     const environment = captureAutoTagEnvironment(profile);
     environment.backend = 'nai';
-    Object.assign(environment.nai, { model: 'nai-diffusion-5-full', comicMode: true, comicV2: true, comicAnalysisMode: 'standard' });
+    Object.assign(environment.nai, { model: 'nai-diffusion-5-full', comicMode: true, comicAnalysisMode: 'standard' });
     const options = { ...settings.autoTag, contextMessages: 30 };
     const standard = await buildAutoTagMessages(ctx, 1, options, null, target, '人物档案', '', profile, environment);
     const standardText = standard.map(message => message.content).join('\n');
@@ -83,7 +82,7 @@ describe('visual context in the analysis request', () => {
     const zero = await fast(0);
     expect(zero.map(message => message.content).join('\n')).not.toContain('已归档的旧正文');
     const standardRules = standard.filter(m => m.role === 'system' && !m.content.includes('站台有一把绿色长椅') && !m.content.includes('角色卡全文'));
-    expect(long.filter(m => m.role === 'system').map(m=>({...m,content:m.content.replace(FAST_COMIC_VISUAL_RULES,COMIC_VISUAL_RULES)}))).toEqual(standardRules);
+    expect(long.filter(m => m.role === 'system')).toEqual(standardRules);
     expect(long.at(-1)?.content).toContain('visualState');
     expect(long.at(-1)?.content).toContain('未出图');
     const fastText = long.map(message => message.content).join('\n');
@@ -103,7 +102,7 @@ describe('visual context in the analysis request', () => {
     const ctx = { chat: [{name:'AI',is_user:false,is_system:false,mes:'小满和齐远在门口等车。'}], name1:'User',name2:'AI' } as STContext;
     const profile = {naiCharPrompts:true,nl:false,lockedSize:'portrait' as const};
     const environment=captureAutoTagEnvironment(profile);environment.backend='nai';
-    Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true,comicV2:true,comicAnalysisMode:'fast'});
+    Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true,comicAnalysisMode:'fast'});
     const first=await buildAutoTagMessages(ctx,0,{...settings.autoTag,contextMessages:0},null,undefined,'【角色固定外貌库】\n- 小满: 头发=black hair','',profile,environment);
     const references=first.filter(message=>message.role==='system').map(message=>message.content).join('\n');
     expect(references).toContain('齐远外貌：灰色头发');expect(references).not.toContain('小满外貌：黑色短发');

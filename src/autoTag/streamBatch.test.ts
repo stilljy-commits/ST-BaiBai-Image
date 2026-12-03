@@ -3,23 +3,23 @@ import { prepareStreamBatch, splitStreamBatch } from './streamBatch';
 import { parseImagePlan } from './protocol';
 import { buildAutoTagMessages, captureAutoTagEnvironment, expandNlSections } from './prompt';
 import { NAI_INTERACTION_RULE } from '@/comic/rules';
-import { settings, DEFAULT_NAI_V5_SPEC, DEFAULT_NAI_V5_THINKING, DEFAULT_NAI_COMIC_SPEC, DEFAULT_NAI_COMIC_THINKING, DEFAULT_NAI_COMIC_V2_SPEC, DEFAULT_NAI_COMIC_V2_THINKING, DEFAULT_NAI_COMIC_UNIVERSAL_GRAMMAR } from '@/state/settings';
+import { settings, DEFAULT_NAI_V5_SPEC, DEFAULT_NAI_V5_THINKING, DEFAULT_NAI_COMIC_V2_SPEC, DEFAULT_NAI_COMIC_V2_THINKING, DEFAULT_NAI_COMIC_UNIVERSAL_GRAMMAR } from '@/state/settings';
 import type { STContext } from '@/st/context';
 const jobs=[{id:'a',input:{raw:'',intent:'门口',text:'她开门。\n<bbi_image><tag>old</tag></bbi_image>\n他递来钥匙。',prefix:'她穿白裙。',sourceLine:10}},
   {id:'b',input:{raw:'',intent:'出发',text:'他们离开车站。',prefix:'',sourceLine:20}}];
 describe('batched marker planning',()=>{
-  it.each([false,true])('keeps complete comic V2=%s specs, output schema and facts with a shorter marker decision summary',async(comicV2)=>{
+  it('keeps comic specs, output schema and facts with a shorter marker decision summary',async()=>{
     const batch=prepareStreamBatch(jobs,['bbi_image']);
     const profile={nl:false,naiCharPrompts:true,lockedSize:'portrait' as const};
-    const environment=captureAutoTagEnvironment(profile);environment.backend='nai';Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true,comicV2});
+    const environment=captureAutoTagEnvironment(profile);environment.backend='nai';Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true});
     const ctx={chat:[{name:'Char',is_user:false,is_system:false,mes:'正文'}],name1:'User',name2:'Char',chatMetadata:{}} as unknown as STContext;
     const options={...settings.autoTag,minImages:2,maxImages:2};
     const ordinary=await buildAutoTagMessages(ctx,0,options,null,batch.target,'角色库',batch.instructions,profile,environment);
     const marked=await buildAutoTagMessages(ctx,0,options,null,batch.target,'角色库',batch.instructions,profile,environment,'fixed-markers');
-    const oldThinking=comicV2?DEFAULT_NAI_COMIC_V2_THINKING:DEFAULT_NAI_COMIC_THINKING;
+    const oldThinking=DEFAULT_NAI_COMIC_V2_THINKING;
     const index=ordinary.findIndex(message=>message.content===oldThinking);expect(index).toBeGreaterThan(-1);
     const contractIndex=ordinary.findIndex(message=>message.content.startsWith('你是严谨的剧情画面规划'));
-    const specIndex=ordinary.findIndex(message=>message.content.includes(comicV2?DEFAULT_NAI_COMIC_V2_SPEC:DEFAULT_NAI_COMIC_SPEC));
+    const specIndex=ordinary.findIndex(message=>message.content.includes(DEFAULT_NAI_COMIC_V2_SPEC));
     const unchangedSystem=(messages:typeof ordinary)=>messages.filter((message,i)=>
       message.role==='system'&&![index,contractIndex,specIndex].includes(i));
     expect(unchangedSystem(marked)).toEqual(unchangedSystem(ordinary));
@@ -52,11 +52,11 @@ describe('batched marker planning',()=>{
     expect(ordinary.at(-1)?.content).toContain(fullFloorEnding);
     expect(marked.at(-1)?.content).toBe(ordinary.at(-1)?.content.replace(fullFloorEnding,''));
   });
-  it.each([false,true])('retains captured style, custom rules, text suppression and change positions in compact comic V2=%s prompts',async(comicV2)=>{
+  it('retains captured style, custom rules, text suppression and change positions',async()=>{
     const batch=prepareStreamBatch(jobs,['bbi_image']);
     const profile={nl:false,naiCharPrompts:true,lockedSize:'landscape' as const};
     const environment=captureAutoTagEnvironment(profile);environment.backend='nai';
-    Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true,comicV2,comicPanelStyle:'yonkoma',comicGutter:'boxed',comicExtraRules:'TEST_CUSTOM_RULE: preserve the red umbrella.'});
+    Object.assign(environment.nai,{model:'nai-diffusion-5-full',comicMode:true,comicPanelStyle:'yonkoma',comicGutter:'boxed',comicExtraRules:'TEST_CUSTOM_RULE: preserve the red umbrella.'});
     const ctx={chat:[{name:'Char',is_user:false,is_system:false,mes:'正文'}],name1:'User',name2:'Char',chatMetadata:{}} as unknown as STContext;
     const messages=await buildAutoTagMessages(ctx,0,{...settings.autoTag,minImages:2,maxImages:2},null,batch.target,'角色库',batch.instructions,profile,environment,'fixed-markers');
     const text=messages.map(message=>message.content).join('\n');
@@ -65,7 +65,7 @@ describe('batched marker planning',()=>{
     const sample=JSON.parse(contract.match(/格式固定为：\n([^\n]+)\n/)![1]).images[0];
     expect(sample.size).toBe('landscape');expect(sample.tag).not.toMatch(/Text:|Chinese text|speech bubble/i);
     expect(JSON.stringify(sample.characters)).not.toMatch(/Text:|speech bubble/i);
-    expect(sample.characters).toHaveLength(comicV2?2:0);
+    expect(sample.characters).toHaveLength(2);
     // A brief summary does not interfere with the parser or the permanent-change timeline.
     const plan=parseImagePlan('<thinking>沿用已知状态。</thinking>'+JSON.stringify({images:[{...sample,position:'M2'},{...sample,position:'M1'}],changes:[{name:'小雪',field:'hair',value:'short red hair',position:'P2'}]}),batch.target.segments,2,2,batch.markerTargets);
     expect(splitStreamBatch(plan,batch).map(image=>image.sourceLine)).toEqual([12,20]);
@@ -86,7 +86,7 @@ describe('batched marker planning',()=>{
   it('shares global checks while retaining the complete comic V2 spec and thinking checklist',async()=>{
     const batch=prepareStreamBatch(jobs,['bbi_image']);
     const profile={nl:false,naiCharPrompts:true,lockedSize:'portrait' as const};
-    const environment=captureAutoTagEnvironment(profile);environment.backend='nai';environment.nai.model='nai-diffusion-5-full';environment.nai.comicMode=true;environment.nai.comicV2=true;
+    const environment=captureAutoTagEnvironment(profile);environment.backend='nai';environment.nai.model='nai-diffusion-5-full';environment.nai.comicMode=true;
     const ctx={chat:[{name:'Char',is_user:false,is_system:false,mes:'正文'}],name1:'User',name2:'Char',chatMetadata:{}} as unknown as STContext;
     const messages=await buildAutoTagMessages(ctx,0,{...settings.autoTag,minImages:2,maxImages:2},null,batch.target,'角色库',batch.instructions,profile,environment);
     expect(messages.some(message=>message.content.includes(DEFAULT_NAI_COMIC_V2_SPEC))).toBe(true);

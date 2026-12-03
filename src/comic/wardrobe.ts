@@ -8,12 +8,18 @@ export type WardrobePatch = Record<string, string | null>;
 export type ComicOutfits = Record<string, string | null>;
 export interface GarmentWear {
   off?: boolean;
+  state?: string | null;
+  /** Old saved records keep their separate fields until updated. */
   fit?: string | null;
   condition?: string | null;
 }
 export type WardrobeWear = Record<string, GarmentWear>;
 export type ComicWear = Record<string, WardrobeWear>;
-export const NORMAL_WEAR: GarmentWear = { off: false, fit: null, condition: null };
+export const NORMAL_WEAR: GarmentWear = { off: false, state: null };
+
+export function garmentState(wear?: GarmentWear): string {
+  return wear?.state !== undefined ? wear.state ?? '' : [wear?.fit, wear?.condition].filter(Boolean).join(', ');
+}
 
 /** Model replies refer to a wardrobe ID or an exact phrase for a new garment. */
 export function parseWardrobeWear(value: unknown): WardrobeWear | undefined {
@@ -27,13 +33,13 @@ export function parseWardrobeWear(value: unknown): WardrobeWear | undefined {
       continue;
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-    const { off, fit, condition } = raw as GarmentWear;
+    const fields = raw as GarmentWear;
     const state: GarmentWear = {};
-    if (typeof off === 'boolean') state.off = off;
-    for (const field of ['fit', 'condition'] as const) {
-      const text = field === 'fit' ? fit : condition;
+    if (typeof fields.off === 'boolean') state.off = fields.off;
+    for (const field of ['state', 'fit', 'condition'] as const) {
+      const text = fields[field];
       if (text === null) state[field] = null;
-      else if (typeof text === 'string' && text.trim() && text.length <= 100 && !invalidWearText(text)) {
+      else if (typeof text === 'string' && text.trim() && !invalidWearText(text)) {
         state[field] = text.trim();
       }
     }
@@ -54,7 +60,14 @@ export function wardrobeId(phrase: string): string {
 
 export function mergeWardrobeWear(previous?: WardrobeWear, change?: WardrobeWear): WardrobeWear {
   const merged = Object.assign(Object.create(null) as WardrobeWear, previous);
-  for (const [item, state] of Object.entries(change ?? {})) merged[item] = { ...merged[item], ...state };
+  for (const [item, state] of Object.entries(change ?? {})) {
+    const next = { ...merged[item], ...state };
+    if (state.state !== undefined) {
+      delete next.fit;
+      delete next.condition;
+    }
+    merged[item] = next;
+  }
   return merged;
 }
 
@@ -75,18 +88,28 @@ export function matchWardrobeWear(outfit: string, wear?: WardrobeWear, allowUniq
 
 export function activeWardrobeWear(wear?: WardrobeWear): WardrobeWear {
   return Object.fromEntries(Object.entries(wear ?? {}).flatMap(([item, state]) => {
-    const active = Object.fromEntries(Object.entries(state).filter(([, value]) => Boolean(value)));
+    const text = garmentState(state);
+    const active = { ...(state.off ? { off: true } : {}), ...(text ? { state: text } : {}) };
     return Object.keys(active).length ? [[item, active]] : [];
   }));
 }
 
-export function renderWardrobeWear(outfit: string, wear?: WardrobeWear, visible = outfit): string {
+/** A rejected replacement cannot safely apply its companion removal. */
+export function withoutWearRemovals(wear: WardrobeWear): WardrobeWear {
+  return Object.fromEntries(Object.entries(wear).flatMap(([item, state]) => {
+    if (state.off !== true) return [[item, state]];
+    const { off: _, ...remaining } = state;
+    return Object.keys(remaining).length ? [[item, remaining]] : [];
+  }));
+}
+
+export function renderWardrobeWear(outfit: string, wear?: WardrobeWear, visible = outfit, includeState = true): string {
   const states = matchWardrobeWear(outfit, wear);
   const visibleItems = wardrobeParts(visible).map(key);
   return wardrobeParts(outfit).flatMap(item => {
     const state = Object.hasOwn(states, key(item)) ? states[key(item)] : undefined;
     return visibleItems.includes(key(item)) && !state?.off ?
-      [[item, state?.fit, state?.condition].filter(Boolean).join(' ')] : [];
+      [[item, includeState ? garmentState(state) : ''].filter(Boolean).join(' ')] : [];
   }).join(', ');
 }
 
@@ -111,9 +134,9 @@ export function patchWardrobe(outfit: string, patch: WardrobePatch): string | un
 }
 
 /** A panel selects existing facts. A stale selection falls back to normal crop handling. */
-export function selectWardrobe(outfit: string, view: string): string | undefined {
+export function selectWardrobe(outfit: string, view: string, allowPartial = false): string | undefined {
   const available = wardrobeParts(outfit);
   const selected = new Set(wardrobeParts(view).map(key));
-  if ([...selected].some(part => !available.some(piece => key(piece) === part))) return;
+  if (!allowPartial && [...selected].some(part => !available.some(piece => key(piece) === part))) return;
   return available.filter(piece => selected.has(key(piece))).join(', ');
 }

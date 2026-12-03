@@ -1,5 +1,5 @@
 import type { ChatMsg } from '@/api/client';
-import { COMIC_VISUAL_RULES, FAST_COMIC_VISUAL_RULES, NAI_INTERACTION_RULE } from '@/comic/rules';
+import { COMIC_VISUAL_RULES, COMIC_WEAR_RULE, NAI_INTERACTION_RULE } from '@/comic/rules';
 import { templateSupportsNegative } from '@/backends/comfyTemplates';
 import { getWorkflowPlaceholders } from '@/backends/comfyui';
 import { naiSupportsCharacterPrompts } from '@/backends/nai';
@@ -30,8 +30,6 @@ import {
   DEFAULT_COMFY_SPEC,
   DEFAULT_COMFY_THINKING,
   DEFAULT_JAILBREAK_PROMPT,
-  DEFAULT_NAI_COMIC_SPEC,
-  DEFAULT_NAI_COMIC_THINKING,
   DEFAULT_NAI_COMIC_V2_SPEC,
   DEFAULT_NAI_COMIC_V2_THINKING,
   DEFAULT_NAI_SPEC,
@@ -104,7 +102,7 @@ export function expandNlSections(text: string, nlOn: boolean): string {
  */
 /**
  * 漫画页模式是否生效:仅 NAI 后端 + V5 系模型 + 开关打开。
- * 开启后 tag 键承载整页漫画指令文本,nl/characters/negative 恒空(见 DEFAULT_NAI_COMIC_SPEC)。
+ * 开启后用 Base 和逐人物条目表达整页漫画。
  */
 function comicModeOn(naiCharPromptsOn: boolean, environment: AutoTagEnvironment): boolean {
   return environment.backend === 'nai' && environment.nai.model.includes('nai-diffusion-5') && naiCharPromptsOn && environment.nai.comicMode === true;
@@ -126,11 +124,7 @@ function backendPromptSpec(options: AutoTagSettings, nlOn: boolean, naiCharPromp
     // 漫画页模式:规范整体替换为内置漫画版,设置页自定义的插图规范不参与
     // (两套协议的 JSON 口径互斥,混用会让模型在两种输出形态间摇摆)。
     if (comicModeOn(naiCharPromptsOn, environment)) {
-      // V2(Base 行 + 逐人物 Character Prompts)与 V1(@page/@panel 标记)两套协议互斥;
-      // 附加块(风格/留白/光影/附加规则)两套共用,V2 规范自带术语映射把旧称呼对到新结构。
-      let spec = (environment.nai.comicV2 ? DEFAULT_NAI_COMIC_V2_SPEC : DEFAULT_NAI_COMIC_SPEC)
-        + buildComicAddenda(environment.nai)+'\n\n'+(environment.nai.comicAnalysisMode==='fast' ? FAST_COMIC_VISUAL_RULES : COMIC_VISUAL_RULES)+
-        (environment.nai.comicV2?'\n人物条目包含panel位置，衣着按共同规则使用wardrobe、outfitView或wardrobePatch，另有cosplay来源字段（character/work/已明确的costume）；每张图中穿着者首次入镜时写完整已知来源。negative可选，只归本人。':'\n人物标记写@character C编号 原名；衣着按共同规则使用@wardrobe、@outfit_view或@wardrobe_patch；每张图中cosplay穿着者首次入镜时，用@cosplay段写包含角色、已知作品和明确版本的JSON对象，结束写null；专属排除词用@negative。程序转成NAI人物结构。');
+      let spec = DEFAULT_NAI_COMIC_V2_SPEC + buildComicAddenda(environment.nai) + '\n\n' + COMIC_VISUAL_RULES;
       if (planning === 'fixed-markers') spec = spec
         .replace('- position:不变,仍是正文 P 编号。', '- position:直接照抄本次标记的 M 编号,图片插入位置由插件处理;正文 P 编号仅供角色变化时序使用。')
         .replaceAll('"position":"P2"', '"position":"M1"');
@@ -174,7 +168,7 @@ function backendThinkingPrompt(options: AutoTagSettings, nlOn: boolean, naiCharP
   if (environment.backend === 'nai') {
     if (comicModeOn(naiCharPromptsOn, environment)) {
       if (planning === 'fixed-markers') return FIXED_MARKER_COMIC_THINKING;
-      return environment.nai.comicV2 ? DEFAULT_NAI_COMIC_V2_THINKING : DEFAULT_NAI_COMIC_THINKING;
+      return DEFAULT_NAI_COMIC_V2_THINKING;
     }
     const template = naiCharPromptsOn
       ? (options.prompts?.naiV5Thinking ?? '').trim() || DEFAULT_NAI_V5_THINKING
@@ -289,38 +283,28 @@ export async function buildAutoTagMessages(
     : 'A girl with short black hair wearing a white dress';
   const comicLocations=['This is the upper right panel.','This is the upper left panel.'];
   const comicAppearance=library?'girl, long silver hair, red eyes':'girl, short black hair, blue eyes';
-  const comicSampleTag = `<image>\n@page\nSFW, 1girl, comic page, 2 panels, white borders, warm afternoon light\n@panel P1\n${comicLocations[0]} Medium shot, welcoming a guest at the doorway.\n@character C1 小雪\n${comicAppearance}, smiling, medium shot\n@wardrobe\nwhite linen dress, square neckline, short puff sleeves\n@panel P2\n${comicLocations[1]} Medium shot, walking down a hallway.\n@character C1 小雪\n${comicAppearance}, walking down the hallway, medium shot\n@outfit_view\nwhite linen dress, square neckline\n</image>`;
   // V2 样例:Base 行 + 逐人物条目(对齐 1.3.1 预设的结构)
   const comicV2SampleTag = `SFW, 1girl, comic, 2 panels, ${comicLocations[0]} Medium shot, welcoming a guest at the doorway., ${comicLocations[1]} Medium shot, walking down a hallway., white borders, warm afternoon light, high complexity`;
   const comicV2Characters = [
     {
       name: '小雪',
       tag: `${comicAppearance}, smiling, medium shot`,
-      panel:comicLocations[0],wardrobe:'white linen dress, square neckline, short puff sleeves',
+      panel:comicLocations[0],wardrobe:'white linen dress with a square neckline and short puff sleeves',
       nl: '',
     },
     {
       name: '小雪',
       tag: `${comicAppearance}, walking down the hallway, medium shot`,
-      panel:comicLocations[1],outfitView:'white linen dress, square neckline',
+      panel:comicLocations[1],outfitView:'white linen dress with a square neckline and short puff sleeves',
       nl: '',
     },
   ];
   const sampleImage: Record<string, unknown> = comicOn
-    ? environment.nai.comicV2
-      ? {
+    ? {
           position: 'P2',
           tag: comicV2SampleTag,
           nl: '',
           characters: comicV2Characters,
-          negative: '',
-          size: 'portrait',
-        }
-      : {
-          position: 'P2',
-          tag: comicSampleTag,
-          nl: '',
-          characters: [],
           negative: '',
           size: 'portrait',
         }
@@ -351,11 +335,9 @@ export async function buildAutoTagMessages(
   // Fixed-marker comic requests already include the complete backend spec. Reference it
   // here instead of restating page/character formats a second time in the contract.
   const contentRule = fixedComicMarkers
-    ? `4. 按上方漫画页${environment.nai.comicV2 ? ' V2' : ''}规范生成完整页面;tag、characters、nl、negative 的口径及人物/画格归属只按该规范执行,当前分镜风格、留白、光影、附加规则全部适用。画幅按下方规则。`
+    ? '4. 按上方漫画页 V2 规范生成完整页面;tag、characters、nl、negative 的口径及人物/画格归属只按该规范执行,当前分镜风格、留白、光影、附加规则全部适用。画幅按下方规则。'
     : comicOn
-    ? environment.nai.comicV2
-      ? '4. 漫画页 V2 协议:tag为Base单行，写分级、人数和逐格位置、取景与核心事件；人物按格顺序分别写入characters。人物的必要外貌、动作、衣着字段、位置panel和可选negative按上方规范执行。图片nl、negative为空，size遵循下方规则。人物衣着外貌不进Base，不输出旧分段标记。'
-      : '4. 漫画页协议:每张图的tag是<image>...</image>整页漫画文本，人物可见外貌与当前衣着按上方规范执行；nl、negative为空，characters为[]，size遵循下方规则。不得输出插图式tag或Base nl。'
+    ? '4. 漫画页 V2 协议:tag为Base单行，写分级、人数和逐格位置、取景与核心事件；人物按格顺序分别写入characters。人物的必要外貌、动作、衣着字段、位置panel和可选negative按上方规范执行。图片nl、negative为空，size遵循下方规则。人物衣着外貌不进Base，不输出旧分段标记。'
     : naiCharPromptsOn
     ? nlOn
       ? `4. Every image must include Base tag, English Base nl, and characters. Write every nl in English even when the story text is in another language, but keep every character name exactly as in the story: Chinese names stay Chinese (小雪, never Xiaoxue or Snow) in characters[].name, changes[].name, and inside any tag/nl text. Base contains only global counts, scene, composition, lighting, and shared relations — this applies to the Base nl as much as to the Base tag. Give each individual character visible inside the selected frame one Character Prompt ordered left-to-right then top-to-bottom; name/tag/nl are all required. ${naiCharacterRuleTail}`
@@ -389,9 +371,7 @@ export async function buildAutoTagMessages(
 
   const sizeRule = comicOn && !profile.lockedSize ? '5. size 填 portrait，漫画页按竖画幅规划。' : ordinarySizeRule;
   const libraryReferenceRule = comicOn
-    ? environment.nai.comicV2
-      ? '- 每个人物条目保留可靠fandom及必要可见特征；用户明确外貌不覆盖，自动同人档不必逐项复述。当前衣着按共同规则，默认库不覆盖换装。无名人物不编姓名。'
-      : '- 每个@character归属本格一人，保留可靠fandom和必要可见特征；用户明确外貌不覆盖，自动同人档不必逐项复述。当前衣着按正文，不被默认库覆盖。无名人物不编姓名。'
+    ? '- 每个人物条目保留可靠fandom及必要可见特征；用户明确外貌不覆盖，自动同人档不必逐项复述。当前衣着按共同规则，默认库不覆盖换装。无名人物不编姓名。'
     : naiCharPromptsOn
     ? `- If a visible character exists in the fixed appearance library or is created in this changes array, copy the fixed fields into that character own characters[].tag; keep appearance wording verbatim but convert 1girl/1boy to girl/boy. The fandom identity tag (fields.fandom) goes first, verbatim. Do not put them in Base or assign them to another character.${nlOn ? ' Library natural-language notes may inform that character nl.' : ''} Use the library entry name verbatim for characters[].name and for any name inside ${nlOn ? 'tag/nl' : 'tag'} — never transliterate, translate, or vary it.`
     : '- 画面中的角色只要已在【角色固定外貌库】，或在本次 changes 中建了档，tag 与 nl 就必须照抄库中/刚建档的字段值，用词一字不改，不得自行改写或增删其固定外貌。fandom 字段只作档案记录，ComfyUI 画图时不照抄它，同人身份 tag 按下发的 ComfyUI 规范现场判定并按规范转义括号。\n   - 同一角色的固定外貌在一张图里只写一遍：同一图内再次提到他时用简短指代（the boy、the silver-haired girl）承接，禁止把整串外貌重复第二遍——重复会让模型以为画面里有多个同样的人，把一个人画成互不相连的几块。';
@@ -418,9 +398,7 @@ export async function buildAutoTagMessages(
    - 如果设定没写发色、发型或瞳色，根据世界观、种族、身份、性格和其余角色设定补出简洁、协调、可长期复用的颜色与发型；这是一次性建档决定，后续不得重新随机。
    - 建完档就直接用：同一次输出里，先在 changes 里确立该角色的固定外貌，再在图片 ${naiCharPromptsOn ? 'characters[].tag' : 'tag'} 中照抄这套外貌，并围绕它补充服装、动作、场景等其余 tag；${comicOn ? '同一角色跨格出现时，各人物条目按当格可见状态复用同一份外貌。' : '同一张图里这套外貌只写一遍。'}${newCharacterNlRule}`;
   const multiCharacterBindingRule = comicOn
-    ? environment.nai.comicV2
-      ? '- 漫画页人物归属:每个人物的外貌、服装、表情、动作只写在他自己的 characters[] 条目里;布局、光影、页面级词只进 tag Base 行。跨格同一人物分别按当格可见状态各写一条,互不混装。'
-      : '- 漫画页人物归属:每个角色的外貌、服装、表情、动作只写在他自己的 @character 段里;场景、布局、光影写在 @page/@panel 段。跨格同一人物分别按当格可见状态写,各段互不混装。'
+    ? '- 漫画页人物归属:每个人物的外貌、服装、表情、动作只写在他自己的 characters[] 条目里;布局、光影、页面级词只进 tag Base 行。跨格同一人物分别按当格可见状态各写一条,互不混装。'
     : naiCharPromptsOn
     ? '- 多人画面中，每个角色的发色、瞳色、体型、服装、物件和个人动作都必须放进各自的 characters[].tag，禁止放进 Base 或分配给其他角色。'
     : '- 多人画面中，每个角色的发色、瞳色、体型、服装、物件和个人动作都必须使用该角色的区分性称谓邻接绑定，禁止把两人的外貌特征散放成无法归属的一串公共 tag。';
@@ -481,7 +459,7 @@ ${comicOn ? '同格动作关系用 images[].interactions。造型存档用 image
   if (thinking) messages.push({ role: 'system', content: thinking });
   const libraryBlock = library?.trim() || `【角色固定外貌库】[system-maintained; currently empty]\n（当前为空，没有任何角色已建档。世界书、角色卡、柏宝书和正文只提供建档依据；未列在本区块中的正式角色必须通过 field:"new" 建档。）`;
   const archiveTask = comicOn
-    ? '【穿搭存档】明确变化必须写入数据，不能只写在人像 tag。入镜时变化写该格人物的 wear；段末变化未入镜时写 images[].visualState，格式 {"complete":true,"facts":"简短场景事实","changes":{"人名":{"wear":{"衣物编号":{"fit":"unbuttoned"}}}}}。照抄衣物编号（无编号用完整衣物短语）。半脱、解扣写 fit，完全脱下才写 off:true，穿回写 off:false，破损写 condition，字段 null 恢复正常。镜头裁切不改状态；段末状态不套到早些画格。'
+    ? `【穿搭存档】变化写该格人物wear，即使tag已经描述。${COMIC_WEAR_RULE}短暂动作结束后若状态改变，段末未入镜的变化写 images[].visualState，格式 {"complete":true,"facts":"简短场景事实","changes":{"人名":{"wear":{"衣物编号":{"state":"damp left cuff"}}}}}。段末状态不套到早些画格。`
       + (fastComicOn ? '无变化填 changes:{}；可记录 outfit/wear/hair/eyes/skin/body/extra/makeup。若有续接正文，把已明确的变化合入首个相应状态；无法确认前情时填 complete:false、facts:""。' : '无状态变化时可省略 visualState。')
       + (planning==='select-scenes' ? '未出图或末图之后有变化时，改在 JSON 顶层填 visualState。' : '')
     : '';

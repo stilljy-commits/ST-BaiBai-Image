@@ -17,7 +17,7 @@ function request(characters: ImageCharacterPrompt[], enabled = true) {
   }] };
   finalizeComicPlan(plan, [], undefined, undefined, undefined, false, true, undefined, enabled);
   const saved = parseImageTagContent(serializeImageTag(plan.images[0]));
-  const params = buildNaiParameters({ ...settings.nai, model: 'nai-diffusion-5-full', comicMode: true, comicV2: true },
+  const params = buildNaiParameters({ ...settings.nai, model: 'nai-diffusion-5-full', comicMode: true },
     { prompt: saved.tag, characters: saved.characters, seed: 42 });
   const captions = (key: 'v4_prompt' | 'v4_negative_prompt') => (params[key] as {
     caption: { char_captions: { char_caption: string }[] };
