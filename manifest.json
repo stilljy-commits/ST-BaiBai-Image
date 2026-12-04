@@ -3,16 +3,16 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.36",
+  "js": "dist/index.js?ver=0.4.37",
   "author": "柏柏",
-  "version": "0.4.36",
+  "version": "0.4.37",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "修复正文只提到简称时，漫画穿搭越记越简略的问题。补充细节和明确换装仍会更新档案。",
-    "改善跨分镜和流式配图的穿搭连续性，支持替换多件旧衣，并记录锁定衣着的临时状态。",
-    "兼容副 API 请求流式后直接返回完整 JSON 的情况。",
-    "新增楼层图片沉浸显示，点一下图片可显示菜单和翻页按钮。"
+    "放大图片提示词编辑器里的角色详细提示词输入框，方便查看和编辑长描述。",
+    "支持选择一楼中的段落补图，并保留原有图片和角色造型档案。",
+    "支持保存并切换多套 NAI 出图参数，保留当前接入账号与漫画分析设置。",
+    "不同 NAI 服务分别排队并处理限流，同一官方服务的不同域名共享限流。"
   ]
 }
