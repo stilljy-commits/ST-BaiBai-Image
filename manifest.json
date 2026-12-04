@@ -3,14 +3,16 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.35",
+  "js": "dist/index.js?ver=0.4.36",
   "author": "柏柏",
-  "version": "0.4.35",
+  "version": "0.4.36",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "恢复漫画 NSFW 画面规则，改善提示词只写姿势、漏掉实际互动的问题。",
-    "改善多人互动的接触归属与取景，减少凭空补写的穿脱和裸露。"
+    "修复正文只提到简称时，漫画穿搭越记越简略的问题。补充细节和明确换装仍会更新档案。",
+    "改善跨分镜和流式配图的穿搭连续性，支持替换多件旧衣，并记录锁定衣着的临时状态。",
+    "兼容副 API 请求流式后直接返回完整 JSON 的情况。",
+    "新增楼层图片沉浸显示，点一下图片可显示菜单和翻页按钮。"
   ]
 }
