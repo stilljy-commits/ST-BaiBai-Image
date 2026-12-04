@@ -3,16 +3,15 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.37",
+  "js": "dist/index.js?ver=0.4.38",
   "author": "柏柏",
-  "version": "0.4.37",
+  "version": "0.4.38",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "放大图片提示词编辑器里的角色详细提示词输入框，方便查看和编辑长描述。",
-    "支持选择一楼中的段落补图，并保留原有图片和角色造型档案。",
-    "支持保存并切换多套 NAI 出图参数，保留当前接入账号与漫画分析设置。",
-    "不同 NAI 服务分别排队并处理限流，同一官方服务的不同域名共享限流。"
+    "修复漫画里先换装、后配图时仍画出旧衣、当前造型也没更新的问题。",
+    "改善中景人物漏衣的问题。补回档案中的可见衣物，并保留特写、遮挡和穿脱状态。",
+    "精简漫画提示词里重复的景别和动作描述，明确多人互动时谁面对谁、谁背对谁。"
   ]
 }
