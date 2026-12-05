@@ -3,14 +3,14 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.41",
+  "js": "dist/index.js?ver=0.4.42",
   "author": "柏柏",
-  "version": "0.4.41",
+  "version": "0.4.42",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "修复极速模式把已有穿搭误当成已有固定外貌的问题。角色只有穿搭时，自动建档会继续读取匹配的世界书外貌条目。",
-    "自动建档和手动读取统一保留设定里明确写出的肤色、胸型和身材细节。"
+    "修复极速漫画把解扣、半脱或掀起误记为整件脱下，以及只提到脱上衣就漏画连衣裙的问题。",
+    "改善裸露场景的配图。明确上身裸露时保留下身衣物，明确全身裸露时避免补回已经脱下的衣服。"
   ]
 }
