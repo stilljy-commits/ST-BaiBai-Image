@@ -3,15 +3,14 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.40",
+  "js": "dist/index.js?ver=0.4.41",
   "author": "柏柏",
-  "version": "0.4.40",
+  "version": "0.4.41",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "固定外貌新增「乳头与乳晕」和「外阴外观」。极速漫画会在部位可见时沿用已记录的特征，词库新增 7 个相关词条。",
-    "手动读取世界书时，保留明确写出的肤色、胸型和身材细节。",
-    "修复极速模式下缺少瞳色时可能丢掉整份新档的问题。已明确的外貌仍可保存，未知字段可留空。"
+    "修复极速模式把已有穿搭误当成已有固定外貌的问题。角色只有穿搭时，自动建档会继续读取匹配的世界书外貌条目。",
+    "自动建档和手动读取统一保留设定里明确写出的肤色、胸型和身材细节。"
   ]
 }
