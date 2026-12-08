@@ -3,16 +3,13 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.44",
+  "js": "dist/index.js?ver=0.4.45",
   "author": "柏柏",
-  "version": "0.4.44",
+  "version": "0.4.45",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "固定外貌支持中文联想和点选替换，内置约 3 万条中英标签。极速漫画生成提示词时也会参考与本轮相关的词条。",
-    "角色外貌和穿搭可以用中文维护，极速漫画配图时会转换成英文提示词，保留档案原文。",
-    "改善跨楼换装后旧衣仍留在当前穿搭或重新出现在画面里的问题。",
-    "固定外貌统一用分栏维护，旧整串档案可随正文重新建档。暂停 NAI 的附加英文描述，减少重复和冲突。"
+    "修复手动保存的当前穿搭和外貌在推进剧情、重试回复或正文被其他插件改动后丢失的问题。未锁定的造型仍会随剧情变化更新。"
   ]
 }
