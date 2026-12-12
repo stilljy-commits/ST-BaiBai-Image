@@ -3,13 +3,15 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.45",
+  "js": "dist/index.js?ver=0.4.46",
   "author": "柏柏",
-  "version": "0.4.45",
+  "version": "0.4.46",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "修复手动保存的当前穿搭和外貌在推进剧情、重试回复或正文被其他插件改动后丢失的问题。未锁定的造型仍会随剧情变化更新。"
+    "首次查词或输入中文时自动加载智绘姬原词库，词条下载后可离线使用。无需安装智绘姬或手动导入。",
+    "「查词库」可查看加载进度和词条数，网络中断后可继续下载。",
+    "修复继续生成同一楼回复时，手动保存的当前造型没有及时读入的问题。"
   ]
 }
