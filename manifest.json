@@ -3,13 +3,15 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.53",
+  "js": "dist/index.js?ver=0.4.54",
   "author": "柏柏",
-  "version": "0.4.53",
+  "version": "0.4.54",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "改善使用浪潮、TRANS-AM 预设或同时开启双马尾时，整楼正文漏掉配图标记的问题。沿用单楼图片数量设置，不增加 API 请求。"
+    "配图更集中在女性角色亮相、人物互动和剧情转折，减少普通过渡段落的配图。没有女性角色时仍可正常配图。",
+    "流式配图支持连续编号，帮助主 AI 按设置的单楼图片数量范围安排配图。",
+    "开启文末补图后，优先补上遗漏的重点互动和人物反应。"
   ]
 }
