@@ -3,15 +3,14 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.56",
+  "js": "dist/index.js?ver=0.4.57",
   "author": "柏柏",
-  "version": "0.4.56",
+  "version": "0.4.57",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "改善多人互动时只写局部动作、遗漏整体姿势和相对朝向的问题。",
-    "按楼维护穿搭时，同步记录楼末仍在持续的互动，减少跨楼配图时姿势中断。",
-    "减少手脚等局部特写误带眼型描述的情况。"
+    "改善连续漫画中人物姿势、相对位置和朝向容易丢失的问题。",
+    "减少回头、局部动作或切换镜头时误改整体姿势的情况，互动结束后随剧情切换姿势。"
   ]
 }
