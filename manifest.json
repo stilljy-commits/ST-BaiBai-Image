@@ -3,15 +3,15 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.58",
+  "js": "dist/index.js?ver=0.4.59",
   "author": "柏柏",
-  "version": "0.4.58",
+  "version": "0.4.59",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "精简漫画画面、人物外貌和穿搭提示词，减少同格重复描述，保留关键动作、朝向和相对位置。",
-    "扩大身材和衣饰词库匹配范围，减少冗长修饰。",
-    "新增 NAI V5 漫画提示词长度检查。正面词预计超限时，额外调用一次文本 API 尝试精简，失败时提示并保留原词。"
+    "精简漫画主画面中重复的版式、环境、光影和修辞，保留人物位置与核心动作。",
+    "提示词超限时，优先减少副格重复的外貌和穿搭，保留人物辨识特征、神情和特写重点。",
+    "精简未完全成功时保留已通过检查的部分。诊断记录可查看主画面和整页的长度变化及失败原因。"
   ]
 }
