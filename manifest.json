@@ -3,14 +3,14 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.61",
+  "js": "dist/index.js?ver=0.4.62",
   "author": "柏柏",
-  "version": "0.4.61",
+  "version": "0.4.62",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "第一视角下，改善玩家入镜部位的肤色、穿搭和配饰遗漏，减少画外衣物干扰。",
-    "第一视角更明确地描述玩家视线、人物朝向和相对位置，改善连续动作与多人互动的衔接。"
+    "修复副 API 故障后合批分析变成逐张重试的问题。已成功的图片不再重复分析。",
+    "修复正文中断后点击「继续」时，前半段已生成的图片从正文消失的问题。"
   ]
 }
