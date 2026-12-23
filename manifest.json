@@ -3,15 +3,14 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.4.60",
+  "js": "dist/index.js?ver=0.4.61",
   "author": "柏柏",
-  "version": "0.4.60",
+  "version": "0.4.61",
   "homePage": "https://github.com/stilljy-commits/ST-BaiBai-Image",
   "auto_update": false,
   "minimum_client_version": "1.12.13",
   "release_notes": [
-    "顶栏可切换漫画和第一视角单图。旧图重新生成提示词时采用当前模式，直接重画沿用原提示词。",
-    "漫画主格有四人及以上时，副格限制为一个，减少多人画面提示词超限。",
-    "NAI 账户信息可查看会员到期时间和剩余天数。"
+    "第一视角下，改善玩家入镜部位的肤色、穿搭和配饰遗漏，减少画外衣物干扰。",
+    "第一视角更明确地描述玩家视线、人物朝向和相对位置，改善连续动作与多人互动的衔接。"
   ]
 }
